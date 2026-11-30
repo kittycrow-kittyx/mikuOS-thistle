@@ -526,9 +526,11 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   private assign(a: string[]): { a: string[]; val: Map<string, string> } {
     const val = new Map<string, string>();
     let i = 0;
-    while (i < a.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(requireValue(a[i] ?? null, "src/sh/shell.ts:508"))) {
-      const x = requireValue(a[i++] ?? null, "src/sh/shell.ts:509"), at = x.indexOf("=");
+    for (const x of a) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) break;
+      const at = x.indexOf("=");
       val.set(x.slice(0, at), x.slice(at + 1));
+      i++;
     }
     return { a: a.slice(i), val };
   }
@@ -789,10 +791,10 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   }
 
   complete(src: string): { line: string; list: string[] } {
-    const m = /(^|\s)([^\s]*)$/.exec(src);
+    const m = /[^\s]*$/.exec(src);
     if (!m) return { line: src, list: [] };
-    const pre = src.slice(0, m.index + requireValue(m[1] ?? null, "src/sh/shell.ts:703").length);
-    const x = requireValue(m[2] ?? null, "src/sh/shell.ts:704");
+    const pre = src.slice(0, m.index);
+    const x = m[0];
     let list: string[];
     if (x.includes("/")) {
       const i = x.lastIndexOf("/");

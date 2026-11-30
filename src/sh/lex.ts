@@ -89,10 +89,12 @@ const arithmeticAtom = (src: string, start: number): [ArithmeticToken, number] =
     const end = arithmeticWordEnd(src, start + 1, /[A-Za-z0-9_]/);
     return [{ kind: "name", value: src.slice(start, end) }, end];
   }
-  const index = arithmeticOperators.findIndex(value => src.startsWith(value, start));
-  if (index < 0) throw new Error(`invalid arithmetic token near ${JSON.stringify(src.slice(start))}`);
-  const operator = requireValue(arithmeticOperators[index] ?? null, "arithmetic operator");
-  return [{ kind: "operator", value: operator }, start + operator.length];
+  for (const operator of arithmeticOperators) {
+    if (src.startsWith(operator, start)) {
+      return [{ kind: "operator", value: operator }, start + operator.length];
+    }
+  }
+  throw new Error(`invalid arithmetic token near ${JSON.stringify(src.slice(start))}`);
 };
 
 const arithmeticTokens = (src: string): ArithmeticToken[] => {
