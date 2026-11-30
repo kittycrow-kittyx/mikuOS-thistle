@@ -1,3 +1,25 @@
+# Verified full Bake lowering milestone — 30 November 2026, 14:03 UTC
+
+The full canonical boot graph now **passes Bake in GitHub Actions** at OS head `1aa0758d409c9568952e0c2aadca09e7f8cd35e6` and pinned Thistle `1ca93fc0277a5793faafcc40e47e3b6ad78a2277` (nested ThistleASM `4ddd7da54bd7048e15486cc23c26030753dd947d`). No source changes follow that successful head in this checkpoint: only this handover and independent CI evidence collection.
+
+| Exact check | Result |
+| --- | --- |
+| Complete boot graph (src/main/boot.ts) | 0 errors, 0 warnings, 109 emitted files |
+| Independent native kernel graph | 0 errors, 0 warnings, 30 emitted files |
+| Source provenance | Passed |
+| Bake revision | ce02403e8f3e506d0339449b5886dad4f0549f60 |
+| Bun | 1.4.5 |
+
+Evidence: [GitHub Actions run 46434688615](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46434688615), [exact job log](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46434688615/job/141903397427). Both lowering steps completed successfully and both reports were uploaded. The log records 109 emitted files at 14:03:29 UTC. The prior TS2345 snapshot error is resolved.
+
+The separate strict Code Guards gates are unchanged and are NOT yet green. The assembler candidate's own strict scan previously reported 301 errors (mostly CG305), and further kernel/OS validation is required. This milestone is Bake lowering only, not a claim that every CI gate or Baguette/Leek transpilation passes. The current continuation has not yet verified the 69 hosted tests or real boot/dd at the reconstructed exact source. The OS workflow now runs type checks, pin verification, hosted tests and real boot independently even if the earlier strict build gate fails. The overall job still fails if any gate fails; no continue-on-error or rule weakening.
+
+## Next agent
+
+First inspect the latest PR checks and append their exact results. Preserve the successful lowering graph and candidate pins. Address strict findings through genuine checked presence contracts, not by removing the compiler graph, suppressing undefined types, or weakening guards. Recheck full Bake after changes and preserve the 109-file result. Continue to publish coherent commits and update this handover. Do not merge to main or advance release tags without authorisation.
+
+---
+
 # Recovery checkpoint: 30 November 2026
 
 ## Status and scope
