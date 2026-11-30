@@ -1,11 +1,11 @@
 /** Read the first supplied command argument, with explicit absence and no copy. */
-export function firstArgument(arguments_: readonly string[]): string | null {
+export function firstArgument<T>(arguments_: readonly T[]): T | null {
   for (const argument of arguments_) return argument;
   return null;
 }
 
 /** Consume one argument while retaining the same explicit absence contract. */
-export function takeArgument(arguments_: string[]): string | null {
+export function takeArgument<T>(arguments_: T[]): T | null {
   const argument = firstArgument(arguments_);
   arguments_.shift();
   return argument;

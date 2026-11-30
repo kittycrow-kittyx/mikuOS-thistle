@@ -162,7 +162,7 @@ export class Thsh extends App {
 
     const tty = withValue((
       withValue((s.p.fds.get(0)), value => value.input) as { tty: Tty | null } | null
-    ) ?? null, value => value.tty);
+    ), value => value.tty);
 
     /*
      * A login shell launched by su(1) runs inside the guest process, so it
@@ -219,7 +219,7 @@ export class Thsh extends App {
         editor.key(input);
 
         while (commands.length) {
-          const command = requireValue(commands.shift() ?? null, "src/apps/sys.ts:218");
+          const command = requireValue(takeArgument(commands), "src/apps/sys.ts:218");
 
           /*
            * Child programmes receive the ordinary inherited terminal
@@ -263,7 +263,7 @@ const truth = (s: Sys, a: string[]): boolean => {
 
 export class TestApp extends App {
   constructor(name = "test") { super(name, "Evaluate file, string and integer expressions.", `${name} expression`); }
-  override async run(s: Sys, a: string[]): Promise<number> { if (this.name === "[" && (a.at(-1) ?? null) === "]") a.pop(); return truth(s, a) ? 0 : 1; }
+  override async run(s: Sys, a: string[]): Promise<number> { if (this.name === "[" && indexedValue(a, a.length - 1) === "]") a.pop(); return truth(s, a) ? 0 : 1; }
 }
 
 export class Expr extends App {

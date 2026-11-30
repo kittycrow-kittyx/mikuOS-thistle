@@ -1,10 +1,7 @@
 import { Stream } from "../../thistle/src/io/stream.js";
 import { argumentPrefix, firstArgument } from "../core/arguments.js";
-import { ensure } from "../../thistle/src/core/err.js";
+import { ensure, withValue, indexedValue, requireValue, KErr, bad, msg, mappedValue } from "../../thistle/src/core/err.js";
 import type { TerminalState } from "../../thistle/src/io/stream.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
-import { KErr, bad, msg } from "../../thistle/src/core/err.js";
 import { Fd } from "../../thistle/src/core/proc.js";
 import type { Io, Proc } from "../../thistle/src/core/proc.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
@@ -100,7 +97,7 @@ export class Shell {
   constructor(readonly s: Sys) {}
 
 
-  private home(): string { return String(this.s.env("HOME") ?? "/root"); }
+  private home(): string { return mappedValue(this.s.p.env, "HOME", "/root"); }
   private historyFile(home=this.home()): string { return `${home.replace(/\/$/,"")}/.thsh_history`; }
   private maybeRead(path:string):string|null{try{return this.s.read(path);}catch{return null;}}
   ensureUserState(force=false):void{
@@ -147,14 +144,14 @@ export class Shell {
 
   // Command, job and here-document state remain scoped to their current execution phase.
   //@cg-expect-warning
-  private async recordHistory(src:string):Promise<void>{this.ensureUserState();if(!this.prefs.history||(this.prefs.historyIgnoreSpace&&/^[ \t]/.test(src)))return;const entry=src.replace(/\r\n/g,"\n").replace(/\r/g,"\n").replace(/\n+$/,"");if(!entry.trim()||this.prefs.historyIgnorePatterns.some(p=>globMatches(p,entry)))return;if((this.hist.at(-1) ?? null)===entry)return;if(this.prefs.historyDeduplicate){for(let i=this.hist.length-1;i>=0;i--)if((this.hist[i] ?? null)===entry)this.hist.splice(i,1);}this.hist.push(entry);if(this.hist.length>this.prefs.historySize)this.hist.splice(0,this.hist.length-this.prefs.historySize);await this.saveHistory();}
+  private async recordHistory(src:string):Promise<void>{this.ensureUserState();if(!this.prefs.history||(this.prefs.historyIgnoreSpace&&/^[ \t]/.test(src)))return;const entry=src.replace(/\r\n/g,"\n").replace(/\r/g,"\n").replace(/\n+$/,"");if(!entry.trim()||this.prefs.historyIgnorePatterns.some(p=>globMatches(p,entry)))return;if(indexedValue(this.hist, this.hist.length - 1)===entry)return;if(this.prefs.historyDeduplicate){for(let i=this.hist.length-1;i>=0;i--)if((indexedValue(this.hist, i))===entry)this.hist.splice(i,1);}this.hist.push(entry);if(this.hist.length>this.prefs.historySize)this.hist.splice(0,this.hist.length-this.prefs.historySize);await this.saveHistory();}
   historyMatches(prefix:string):string[]{this.ensureUserState();return this.prefs.autocomplete?findHistoryMatches(this.hist,prefix,this.prefs.autocompleteCaseSensitive):[];}
   async clearHistory():Promise<void>{this.hist.splice(0,this.hist.length);await this.saveHistory();}
 
   prompt(): string {
-    const u = String(this.s.env("USER") ?? "root");
-    const h = String(this.s.env("HOSTNAME") ?? "thistle");
-    const home = String(this.s.env("HOME") ?? "/root");
+    const u = mappedValue(this.s.p.env, "USER", "root");
+    const h = mappedValue(this.s.p.env, "HOSTNAME", "thistle");
+    const home = mappedValue(this.s.p.env, "HOME", "/root");
     const w = this.s.cwd === home ? "~" : this.s.cwd;
     const sigil = this.s.euid === 0 ? "#" : "$";
 
@@ -355,7 +352,7 @@ export class Shell {
       for (const redir of cmd.redir) {
         if (redir.mode !== "here") continue;
 
-        const body = (bodies[heredocAt++] ?? null);
+        const body = (indexedValue(bodies, heredocAt++));
 
         if (body === null) {
           bad(
@@ -431,7 +428,7 @@ export class Shell {
 
   private words(c: Cmd): string[] {
     let w = c.words;
-    const a = (w[0] ?? null) ? (this.aliases.get(requireValue((indexedValue(w, 0)), "src/sh/shell.ts:435").v) ?? null) : null;
+    const a = (indexedValue(w, 0)) ? (mappedValue(this.aliases, requireValue((indexedValue(w, 0)), "src/sh/shell.ts:435").v)) : null;
     if (a) {
       const env = this.s.env() as Map<string, string>;
       const x = lex(a, env, this.s.pid, this.last, this.lastBg).filter(t => !t.op).map(t => ({ v: t.v, q: t.q }));
@@ -477,7 +474,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       if (!asn.a.length) { for (const [k, v] of asn.val) this.s.setenv(k, v); return 0; }
       // Command, job and here-document state remain scoped to their current execution phase.
       //@cg-expect-warning
-      if ((asn.a[0] ?? null) && built.has((requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:472")))) {
+      if ((indexedValue(asn.a, 0)) && built.has((requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:472")))) {
         for (const [k, v] of asn.val) this.s.setenv(k, v);
         const io = this.io(requireValue(indexedValue(u.pipe, 0), "src/sh/shell.ts:461"), this.base());
         return this.withIo(io, () => this.bi(requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:462"), asn.a.slice(1)));
@@ -573,7 +570,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       case ":": return 0;
       case "command": return this.commandBuiltin(a);
       case "cd": {
-        const p = (firstArgument(a)) === "-" ? String(this.s.env("OLDPWD") ?? bad("ENOENT", "OLDPWD is not set")) : a[0] ?? String(this.s.env("HOME") ?? "/");
+        const p = (firstArgument(a)) === "-" ? String(this.s.env("OLDPWD") ?? bad("ENOENT", "OLDPWD is not set")) : a[0] ?? mappedValue(this.s.p.env, "HOME", "/");
         this.s.cd(p); if ((firstArgument(a)) === "-") await this.s.out(this.s.cwd + "\n"); return 0;
       }
       case "export":
@@ -585,7 +582,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
         if (!a.length) for (const [k, v] of this.aliases) await this.s.out(`alias ${k}=${this.quote(v)}\n`);
         // Command, job and here-document state remain scoped to their current execution phase.
         //@cg-expect-warning
-        for (const x of a) { const i = x.indexOf("="); if (i < 1) { const v = (this.aliases.get(x) ?? null); if (v) await this.s.out(`alias ${x}=${this.quote(v)}\n`); else return 1; } else this.aliases.set(x.slice(0, i), x.slice(i + 1)); }
+        for (const x of a) { const i = x.indexOf("="); if (i < 1) { const v = (mappedValue(this.aliases, x)); if (v) await this.s.out(`alias ${x}=${this.quote(v)}\n`); else return 1; } else this.aliases.set(x.slice(0, i), x.slice(i + 1)); }
         return 0;
       case "unalias": for (const x of a) this.aliases.delete(x); return 0;
       case "history": return this.historyBuiltin(a);
@@ -605,7 +602,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
         return 0;
       case "reboot": this.s.reboot(); return 0;
       case "exit": case "logout": {
-        this.last = Number(a[0] ?? this.last) || 0;
+        this.last = Number(indexedValue(a, 0, this.last)) || 0;
         this.exitRequested = true;
         return this.last;
       }
@@ -804,7 +801,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       catch { list = []; }
     } else list = [...new Set([...this.s.apps().map(a => a.name), ...built,
       ...this.aliases.keys(), ...this.pathCommands(x)])].filter(n => n.startsWith(x)).sort();
-    if (list.length === 1) return { line: pre + (list[0] ?? null) + (requireValue(indexedValue(list, 0), "src/sh/shell.ts:714").endsWith("/") ? "" : " "), list };
+    if (list.length === 1) return { line: pre + (indexedValue(list, 0)) + (requireValue(indexedValue(list, 0), "src/sh/shell.ts:714").endsWith("/") ? "" : " "), list };
     if (list.length > 1) {
       let p = requireValue(indexedValue(list, 0), "src/sh/shell.ts:716");
       while (p && !list.every(z => z.startsWith(p))) p = p.slice(0, -1);

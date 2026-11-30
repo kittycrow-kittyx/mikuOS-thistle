@@ -1,5 +1,4 @@
-import { withValue } from "../../thistle/src/core/err.js";
-import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
+import { withValue, indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import type { Shell } from "./shell.js";
 import { keyMatches } from "./keys.js";
 
@@ -101,7 +100,7 @@ export class LineEditor {
       return null;
     }
     this.suggestionIndex = ((this.suggestionIndex % matches.length) + matches.length) % matches.length;
-    return (matches[this.suggestionIndex] ?? null);
+    return (indexedValue(matches, this.suggestionIndex));
   }
 
   private prefixMatches(prefix: string): string[] {
@@ -163,7 +162,7 @@ export class LineEditor {
     }
 
     state.index++;
-    this.line = requireValue(state.matches[state.index] ?? null, "src/sh/editor.ts:160");
+    this.line = requireValue(indexedValue(state.matches, state.index), "src/sh/editor.ts:160");
     this.cursor = this.line.length;
     this.suggestionIndex = 0;
     this.render();
@@ -177,7 +176,7 @@ export class LineEditor {
 
     if (state.index > 0) {
       state.index--;
-      this.line = requireValue(state.matches[state.index] ?? null, "src/sh/editor.ts:174");
+      this.line = requireValue(indexedValue(state.matches, state.index), "src/sh/editor.ts:174");
     } else {
       this.line = state.prefix;
       this.prefixHistory = null;
@@ -211,7 +210,7 @@ export class LineEditor {
       this.reverse.matches = this.reverseMatches(this.reverse.query);
       (this.reverse.index >= this.reverse.matches.length) && (this.reverse.index = Math.max(0, this.reverse.matches.length - 1));
 
-      const hit = (this.reverse.matches[this.reverse.index] ?? null);
+      const hit = (indexedValue(this.reverse.matches, this.reverse.index));
       const failed = !hit;
       const colour = failed && this.host.shell.prefs.colour ? "\x1b[31m" : "";
       const reset = colour ? "\x1b[0m" : "";
@@ -263,7 +262,7 @@ export class LineEditor {
           ? count - 1
           : (this.completionIndex - 1 + count) % count
         : (this.completionIndex + 1) % count;
-      this.line = requireValue(this.completionCandidates[this.completionIndex] ?? null, "src/sh/editor.ts:262");
+      this.line = requireValue(indexedValue(this.completionCandidates, this.completionIndex), "src/sh/editor.ts:262");
       this.cursor = this.line.length;
       this.suggestionIndex = 0;
       this.render();
@@ -280,7 +279,7 @@ export class LineEditor {
 
     if (backwards && this.completionCandidates.length) {
       this.completionIndex = this.completionCandidates.length - 1;
-      this.line = requireValue(this.completionCandidates[this.completionIndex] ?? null, "src/sh/editor.ts:279");
+      this.line = requireValue(indexedValue(this.completionCandidates, this.completionIndex), "src/sh/editor.ts:279");
       this.cursor = this.line.length;
       this.render();
       return;
@@ -359,7 +358,7 @@ export class LineEditor {
 
     if (this.heredoc) {
       const source = current;
-      const request = requireValue(this.heredoc.requests[this.heredoc.index] ?? null, "src/sh/editor.ts:358");
+      const request = requireValue(indexedValue(this.heredoc.requests, this.heredoc.index), "src/sh/editor.ts:358");
       const body = request.stripTabs ? source.replace(/^\t+/, "") : source;
 
       // Editor transitions commit the active input or history mode before redrawing the prompt.
@@ -469,7 +468,7 @@ const state = requireValue(this.reverse, "reverse search state");
       }
 
       if (input === "\r" || input === "\n" || input === "\x1b[D" || input === "\x1b[C") {
-        const hit = (state.matches[state.index] ?? null);
+        const hit = (indexedValue(state.matches, state.index));
         // Editor transitions commit the active input or history mode before redrawing the prompt.
         //@cg-expect-warning
         if (hit) {
@@ -596,7 +595,7 @@ const state = requireValue(this.reverse, "reverse search state");
       }
       if (this.historyIndex > 0) {
         this.historyIndex--;
-        this.line = requireValue(entries[this.historyIndex] ?? null, "src/sh/editor.ts:689");
+        this.line = requireValue(indexedValue(entries, this.historyIndex), "src/sh/editor.ts:689");
         this.cursor = this.line.length;
       } else {
         this.bell();
@@ -616,7 +615,7 @@ const state = requireValue(this.reverse, "reverse search state");
       switch (true) {
 case !!(this.historyIndex < entries.length - 1): {
         this.historyIndex++;
-        this.line = requireValue(entries[this.historyIndex] ?? null, "src/sh/editor.ts:705");
+        this.line = requireValue(indexedValue(entries, this.historyIndex), "src/sh/editor.ts:705");
 
 break; }
 case !!(this.historyIndex === entries.length - 1): {

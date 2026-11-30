@@ -1,13 +1,10 @@
 import { firstArgument, takeArgument } from "../core/arguments.js";
-import { ensure } from "../../thistle/src/core/err.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
+import { ensure, withValue, indexedValue, requireValue, bad, KErr } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { Dir, fmtMode, norm, Reg, Sym } from "../../thistle/src/fs/vfs.js";
 import type { VNode } from "../../thistle/src/fs/vfs.js";
 import { cols, globRx, size } from "./util.js";
-import { bad, KErr } from "../../thistle/src/core/err.js";
 
 const base = (p: string): string => norm(p).split("/").filter(Boolean).at(-1) ?? "/";
 const join = (a: string, b: string): string => a === "/" ? `/${b}` : `${a.replace(/\/$/, "")}/${b}`;
@@ -129,7 +126,7 @@ export class Mkdir extends App {
   override async run(s: Sys, a: string[]): Promise<number> {
     const p = a.includes("-p");
     const mi = a.indexOf("-m");
-    const mode = mi >= 0 ? Number.parseInt(a[mi + 1] ?? "", 8) : 0o777;
+    const mode = mi >= 0 ? Number.parseInt(indexedValue(a, mi + 1, ""), 8) : 0o777;
     const ps = a.filter((x, i) => x !== "-p" && x !== "-m" && !(mi >= 0 && i === mi + 1));
     if (!ps.length || !Number.isFinite(mode)) bad("EINVAL", "mkdir arguments");
     for (const x of ps) {
@@ -248,13 +245,13 @@ export class StatApp extends App {
 const symMode = (old: number, x: string): number => {
   const m = /^([ugoa]*)([+=-])([rwx]+)$/.exec(x);
   if (!m) return bad("EINVAL", `mode ${x}`);
-  const who = (m[1] ?? null) || "a";
+  const who = (indexedValue(m, 1)) || "a";
   let bits = 0;
   for (const w of who.includes("a") ? "ugo" : who) {
     const sh = w === "u" ? 6 : w === "g" ? 3 : 0;
     for (const c of requireValue(indexedValue(m, 3), "src/apps/fs.ts:181")) bits |= (c === "r" ? 4 : c === "w" ? 2 : 1) << sh;
   }
-  return (m[2] ?? null) === "+" ? old | bits : (m[2] ?? null) === "-" ? old & ~bits : (old & ~(who.includes("u") || who.includes("a") ? 0o700 : 0) & ~(who.includes("g") || who.includes("a") ? 0o070 : 0) & ~(who.includes("o") || who.includes("a") ? 0o007 : 0)) | bits;
+  return (indexedValue(m, 2)) === "+" ? old | bits : (indexedValue(m, 2)) === "-" ? old & ~bits : (old & ~(who.includes("u") || who.includes("a") ? 0o700 : 0) & ~(who.includes("g") || who.includes("a") ? 0o070 : 0) & ~(who.includes("o") || who.includes("a") ? 0o007 : 0)) | bits;
 };
 
 export class Chmod extends App {
@@ -264,7 +261,7 @@ export class Chmod extends App {
 
 export class Chown extends App {
   constructor() { super("chown", "Change file owner and group.", "chown uid[:gid] path ..."); }
-  override async run(s: Sys, a: string[]): Promise<number> { if (a.length < 2) bad("EINVAL", "chown arguments"); const parts = requireValue(takeArgument(a), "chown owner").split(":"); const u = parts[0] ?? "", g = parts[1] ?? null; const uid = Number(u), gid = g === null ? uid : Number(g); if (!Number.isInteger(uid) || !Number.isInteger(gid)) bad("EINVAL", "numeric ids required"); for (const p of a) s.chown(p, uid, gid); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { if (a.length < 2) bad("EINVAL", "chown arguments"); const parts = requireValue(takeArgument(a), "chown owner").split(":"); const u = indexedValue(parts, 0, ""), g = indexedValue(parts, 1); const uid = Number(u), gid = g === null ? uid : Number(g); if (!Number.isInteger(uid) || !Number.isInteger(gid)) bad("EINVAL", "numeric ids required"); for (const p of a) s.chown(p, uid, gid); return 0; }
 }
 
 export class Find extends App {
@@ -272,8 +269,8 @@ export class Find extends App {
   override async run(s: Sys, a: string[]): Promise<number> {
     const root = (firstArgument(a)) && !requireValue((firstArgument(a)), "src/apps/fs.ts:201").startsWith("-") ? requireValue(takeArgument(a), "src/apps/fs.ts:199") : ".";
     const ni = a.indexOf("-name"), ti = a.indexOf("-type");
-    const rx = ni >= 0 ? globRx(a[ni + 1] ?? "") : null;
-    const ty = ti >= 0 ? (a[ti + 1] ?? null) : null;
+    const rx = ni >= 0 ? globRx(indexedValue(a, ni + 1, "")) : null;
+    const ty = ti >= 0 ? (indexedValue(a, ti + 1)) : null;
     for (const p of s.paths(root)) {
       const st = s.stat(p, false);
       const k = st.kind === "file" ? "f" : st.kind === "dir" ? "d" : st.kind === "link" ? "l" : "c";

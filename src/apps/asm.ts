@@ -1,12 +1,9 @@
 // This module composes kernel, toolchain or integration-test boundaries and intentionally imports their contracts.
 //@cg-expect-warning
 import { firstArgument, takeArgument } from "../core/arguments.js";
-import { ensure } from "../../thistle/src/core/err.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
+import { ensure, withValue, indexedValue, requireValue, bad } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
-import { bad } from "../../thistle/src/core/err.js";
 import { norm } from "../../thistle/src/fs/vfs.js";
 import { Asm } from "../../thistle/thistle-asm/asm.js";
 import { Link } from "../../thistle/thistle-asm/link.js";
@@ -35,7 +32,7 @@ function readBinary(s: Sys, path: string): Promise<Bin> {
 // Distinct commands deliberately implement the shared App contract.
 abstract class ToolApp extends App {
   protected val(a: string[], i: number, k: string): string {
-    const x = (a[i + 1] ?? null); if (!x) return bad("EINVAL", `${k} needs a value`); a.splice(i, 2); return x;
+    const x = (indexedValue(a, i + 1)); if (!x) return bad("EINVAL", `${k} needs a value`); a.splice(i, 2); return x;
   }
 }
 
@@ -72,7 +69,7 @@ default: { i++; }
 }
     }
     if (a.length > 1) bad("EINVAL", "as: one translation unit is accepted per object");
-    const file = a[0] ?? "-", src = file === "-" ? await s.input() : s.read(file);
+    const file = indexedValue(a, 0, "-"), src = file === "-" ? await s.input() : s.read(file);
     const load = (name: string, from: string) => {
       const q = name.startsWith("/") ? [name] : [norm(`${dir(from)}/${name}`, s.cwd), ...inc.map(x => norm(`${x}/${name}`, s.cwd)), norm(`/usr/include/${name}`)];
       // This documented best-effort fallback intentionally continues after the optional operation fails.
@@ -135,9 +132,9 @@ export class Elf2ThxApp extends ToolApp {
     let out = "a.thx";
     for (let i = 0; i < a.length;) {
       switch (true) {
-case !!((a[i] ?? null) === "-o"): { out = this.val(a, i, "-o");
+case !!((indexedValue(a, i)) === "-o"): { out = this.val(a, i, "-o");
 break; }
-case !!(requireValue(indexedValue(a, i), "src/apps/asm.ts:94").startsWith("-")): { bad("EINVAL", `elf2thx: unknown option ${(a[i] ?? null)}`);
+case !!(requireValue(indexedValue(a, i), "src/apps/asm.ts:94").startsWith("-")): { bad("EINVAL", `elf2thx: unknown option ${(indexedValue(a, i))}`);
 break; }
 default: { i++; }
 }

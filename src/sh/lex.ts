@@ -1,7 +1,4 @@
-import { ensure } from "../../thistle/src/core/err.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
-import { bad } from "../../thistle/src/core/err.js";
+import { ensure, withValue, indexedValue, requireValue, bad, mappedValue } from "../../thistle/src/core/err.js";
 
 export interface Word { v: string; q: boolean; }
 export interface Tok extends Word { op: boolean; }
@@ -27,18 +24,18 @@ const sub = (s: string, at: number, env: Map<string, string>, pid: number, last:
   if (c === "?") return [String(last), at + 2];
   if (c === "$") return [String(pid), at + 2];
   if (c === "!") return [bg ? String(bg) : "", at + 2];
-  if (c === "#") return [env.get("#") ?? "0", at + 2];
-  if (c === "*" || c === "@") return [env.get("*") ?? "", at + 2];
-  if (c && /[0-9]/.test(c)) return [env.get(c) ?? "", at + 2];
+  if (c === "#") return [mappedValue(env, "#", "0"), at + 2];
+  if (c === "*" || c === "@") return [mappedValue(env, "*", ""), at + 2];
+  if (c && /[0-9]/.test(c)) return [mappedValue(env, c, ""), at + 2];
   if (c === "{") {
     const z = s.indexOf("}", at + 2);
     ensure(!(z < 0), () => bad("EINVAL", "unclosed variable expansion"));
     const k = s.slice(at + 2, z);
-    return [env.get(k) ?? "", z + 1];
+    return [mappedValue(env, k, ""), z + 1];
   }
   const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(at + 1));
   if (!m) return ["$", at + 1];
-  return [env.get(m[0]) ?? "", at + 1 + m[0].length];
+  return [mappedValue(env, m[0], ""), at + 1 + m[0].length];
 };
 
 type ArithmeticToken = {
@@ -62,7 +59,7 @@ const arithmeticNumber = (
   name: string,
   env: Map<string, string>,
 ): bigint => {
-  const raw = (withValue((env.get(name) ?? null), value => value.trim())) || "0";
+  const raw = (withValue((mappedValue(env, name)), value => value.trim())) || "0";
 
   try {
     return BigInt(raw);
@@ -254,7 +251,7 @@ const evaluateArithmetic = (
       }
 
       if (!arithmeticPrecedence.has(token.value)) break;
-      const precedence = requireValue(arithmeticPrecedence.get(token.value) ?? null, "arithmetic precedence");
+      const precedence = requireValue(mappedValue(arithmeticPrecedence, token.value), "arithmetic precedence");
       if (precedence < minimum) {
         break;
       }
@@ -506,7 +503,7 @@ export const lex = (src: string, env: Map<string, string>, pid: number, last: nu
   let i = 0;
   const push = (): void => {
     if (!hit) return;
-    if (!q && v.startsWith("~") && (v.length === 1 || v.charAt(1) === "/")) v = (env.get("HOME") ?? "/") + v.slice(1);
+    if (!q && v.startsWith("~") && (v.length === 1 || v.charAt(1) === "/")) v = (mappedValue(env, "HOME", "/")) + v.slice(1);
     out.push({ v, q, op: false });
     v = ""; q = false; hit = false;
   };
@@ -583,7 +580,7 @@ export const parse = (t: Tok[]): Unit[] => {
     const x = requireValue(indexedValue(t, i), "src/sh/lex.ts:613");
     if (!x.op) { cmd.words.push({ v: x.v, q: x.q }); continue; }
     if (["<<", "<<-", "<", ">", ">>", "2>", "2>>"].includes(x.v)) {
-      cmd.redir.push(readRedirection(x, t[++i] ?? null));
+      cmd.redir.push(readRedirection(x, indexedValue(t, ++i)));
       continue;
     }
     if (x.v === "|") { pcmd(); continue; }

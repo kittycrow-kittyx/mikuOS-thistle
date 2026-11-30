@@ -2,16 +2,18 @@
 
 ## Current integration checkpoint, 30 November 2026
 
-The root kernel gitlink and both dependency receipts select `1b7d7de65125adc0933e501d3f66f9d13649023c` on Thistle's isolated consolidation branch. The OS source is on `fix/single-kernel-integration`. This section supersedes earlier counts below. Bake, its flags, the boot entry, installed commands, and the nested assembler pin are unchanged.
+The root kernel gitlink and both dependency receipts select `cc519c4337af8e7de6d7edaa57bc13d7663e592e` on Thistle's isolated consolidation branch. The OS source is on `fix/single-kernel-integration`. This section supersedes earlier counts below. Bake, its flags, the boot entry, installed commands, and the nested assembler pin are unchanged.
 
 | Exact-source check | Result |
 | --- | --- |
-| Full OS lowering | 7 BK1002 errors, 485 warnings, no emitted files (previously 27/525) |
+| Full OS lowering | 7 BK1002 errors, 345 warnings, no emitted files (previous checkpoint 7/485) |
 | Kernel-only control | 0 errors, 0 warnings, 30 emitted files |
 | OS TypeScript and hosted suite | Passed; 69 tests |
 | Canonical boot | Reached input using .thistle.base, found /bin/dd and copied the expected bytes |
 | Kernel suite | 98 passed |
 | Strict Code Guards | Consult CI for this revision; local functional success does not establish a pass |
+
+This checkpoint removes 140 warnings from the same full boot graph. Both sparse guest memory backends share their checked little-endian decoder. File operations and Linux compatibility syscalls now request descriptors through the canonical descriptor table. Shell expansion, completion, image metadata and register reads use the shared checked map and index operations. Lookups retain zero, false and empty strings and preserve the order of side effects. TypeScript passed in both projects. The pinned assembler contributes six errors and 282 warnings; changing it is outside the authorised scope. No command or source file was removed from the lowering graph.
 
 The previous 21 kernel-side errors in descriptor inheritance, file creation, globbing, guest decoding, PATH search, startup, process replacement, network requests, VM syscalls, open, rename and mapping rollback no longer occur at those sites. Cleanup runs through finally blocks. Recoverable filesystem probes accept explicit errno lists. Process image replacement retains the actual exception object. Named coroutine methods implement guest writes, open preparation, process execution and redirects. A first trial produced four BK2003 async closure errors; none remain.
 
@@ -19,7 +21,7 @@ Every outstanding error in the exact full report:
 
 | Source | Location | What must be preserved |
 | --- | --- | --- |
-| thistle/src/core/err.ts | 62 | Synchronous host exceptions can carry arbitrary thrown values. Preserve error identity and translate documented guest errors. |
+| thistle/src/core/err.ts | 66 | Synchronous host exceptions can carry arbitrary thrown values. Preserve error identity and translate documented guest errors. |
 | thistle/thistle-asm/asm.ts | 96, 100 | Preprocessing and per-line assembly diagnostics; retain original AsmErr and the source location. |
 | thistle/thistle-asm/pre.ts | 156, 158 | Include filename decoding and resolver failures; retain file and line. |
 | thistle/thistle-asm/pre.ts | 165 | Only defer unresolved definitions; do not swallow unrelated failures. |

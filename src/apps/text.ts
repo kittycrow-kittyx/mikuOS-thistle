@@ -1,9 +1,7 @@
 import { argumentPrefix, firstArgument, takeArgument } from "../core/arguments.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
+import { withValue, indexedValue, requireValue, bad } from "../../thistle/src/core/err.js";
 import { App, FnApp } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
-import { bad } from "../../thistle/src/core/err.js";
 import { esc, narg } from "./util.js";
 import { dec, enc } from "../../thistle/src/io/stream.js";
 
@@ -173,11 +171,11 @@ export class Cut extends App {
   constructor() { super("cut", "Select fields or characters.", "cut -d delim -f list | -c list [file ...]"); }
   override async run(s: Sys, a: string[]): Promise<number> {
     const fi = a.indexOf("-f"), ci = a.indexOf("-c"), di = a.indexOf("-d");
-    const spec = (fi >= 0 ? (a[fi + 1] ?? null) : ci >= 0 ? (a[ci + 1] ?? null) : null) ?? bad("EINVAL", "cut: -f or -c required");
+    const spec = (fi >= 0 ? (indexedValue(a, fi + 1)) : ci >= 0 ? (indexedValue(a, ci + 1)) : null) ?? bad("EINVAL", "cut: -f or -c required");
     const take = new Set(range(spec));
     const skip = new Set([fi, fi + 1, ci, ci + 1, di, di + 1]);
     const ps = a.filter((_x, i) => !skip.has(i));
-    const d = di >= 0 ? a[di + 1] ?? "\t" : "\t";
+    const d = di >= 0 ? indexedValue(a, di + 1, "\t") : "\t";
     for (const [, x] of await src(s, ps)) for (const line of lines(x)) {
       const q = fi >= 0 ? line.split(d) : [...line];
       await s.out(q.filter((_v, i) => take.has(i + 1)).join(fi >= 0 ? d : "") + "\n");
@@ -270,7 +268,7 @@ const b64e = (b: Uint8Array): string => {
   let s = ""; for (const x of b) s += String.fromCharCode(x);
   if (typeof btoa === "function") return btoa(s);
   const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let out = ""; for (let i = 0; i < b.length; i += 3) { const n = (requireValue(indexedValue(b, i), "src/apps/text.ts:223") << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0); out += abc.charAt((n >> 18) & 63) + abc.charAt((n >> 12) & 63) + (i + 1 < b.length ? abc.charAt((n >> 6) & 63) : "=") + (i + 2 < b.length ? abc.charAt(n & 63) : "="); } return out;
+  let out = ""; for (let i = 0; i < b.length; i += 3) { const n = (requireValue(indexedValue(b, i), "src/apps/text.ts:223") << 16) | ((indexedValue(b, i + 1, 0)) << 8) | (indexedValue(b, i + 2, 0)); out += abc.charAt((n >> 18) & 63) + abc.charAt((n >> 12) & 63) + (i + 1 < b.length ? abc.charAt((n >> 6) & 63) : "=") + (i + 2 < b.length ? abc.charAt(n & 63) : "="); } return out;
 };
 
 const b64d = (x: string): Uint8Array => {
