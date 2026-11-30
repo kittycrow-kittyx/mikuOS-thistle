@@ -1,3 +1,4 @@
+import { fallbackValue } from "../../thistle/src/core/err.js";
 import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
@@ -21,7 +22,7 @@ interface WOpt {
   urls: string[];
 }
 
-const take = (a: string[], i: number, name: string): string => a[i + 1] ?? bad("EINVAL", `${name}: missing value`);
+const take = (a: string[], i: number, name: string): string => fallbackValue(a[i + 1], () => bad("EINVAL", `${name}: missing value`));
 
 const num = (s: string, name: string): number => {
   const n = Number(s);

@@ -1,3 +1,4 @@
+import { JavaScriptOperations } from "../../thistle/thistle-asm/host-outcome.js";
 import { hostLimits } from "../../thistle/src/host/limits.js";
 import { HostWasiRunner } from "../../thistle/src/wasm/host-wasi.js";
 import { hostNet } from "../../thistle/src/net/host-fetch.js";
@@ -6,8 +7,8 @@ import { boot as start } from "./boot.js";
 import { createHostState } from "./host-state.js";
 import type { Host as RuntimeHost, Os } from "./boot.js";
 
-// The hosted API intentionally omits its internally created WASI and state adapters.
-export type Host = Omit<RuntimeHost, "wasiGuest" | "state" | "lim">;
+// The hosted API intentionally omits its internally created host adapters.
+export type Host = Omit<RuntimeHost, "wasiGuest" | "state" | "lim" | "operations">;
 
 /** Supply host capabilities and persistence callbacks to the canonical boot. */
 export const boot = (host: Pick<Host, "put"> & Partial<Host>, net: Net | null = null): Os => {
@@ -20,5 +21,6 @@ export const boot = (host: Pick<Host, "put"> & Partial<Host>, net: Net | null = 
     state: createHostState(resolved),
     lim: hostLimits(),
     wasiGuest: new HostWasiRunner(),
+    operations: new JavaScriptOperations("kernel"),
   }, net ?? hostNet());
 };

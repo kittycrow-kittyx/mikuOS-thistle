@@ -1,3 +1,4 @@
+import { fallbackValue } from "../../thistle/src/core/err.js";
 import { argumentPrefix, firstArgument, takeArgument } from "../core/arguments.js";
 import { withValue, indexedValue, requireValue, bad } from "../../thistle/src/core/err.js";
 import { App, FnApp } from "../../thistle/src/apps/base.js";
@@ -171,7 +172,7 @@ export class Cut extends App {
   constructor() { super("cut", "Select fields or characters.", "cut -d delim -f list | -c list [file ...]"); }
   override async run(s: Sys, a: string[]): Promise<number> {
     const fi = a.indexOf("-f"), ci = a.indexOf("-c"), di = a.indexOf("-d");
-    const spec = (fi >= 0 ? (indexedValue(a, fi + 1)) : ci >= 0 ? (indexedValue(a, ci + 1)) : null) ?? bad("EINVAL", "cut: -f or -c required");
+    const spec = fallbackValue(fi >= 0 ? indexedValue(a, fi + 1) : ci >= 0 ? indexedValue(a, ci + 1) : null, () => bad("EINVAL", "cut: -f or -c required"));
     const take = new Set(range(spec));
     const skip = new Set([fi, fi + 1, ci, ci + 1, di, di + 1]);
     const ps = a.filter((_x, i) => !skip.has(i));

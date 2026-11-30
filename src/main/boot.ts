@@ -26,6 +26,7 @@ export interface HostState {
 export interface Host {
   state: HostState | null;
   lim: KernelOptions["lim"];
+  operations: KernelOptions["operations"];
   wasiGuest: WasmGuestRunner;
   put(s: string, ch: Ch): void | Promise<void>;
   halt: (() => void) | null;
@@ -51,7 +52,7 @@ export class Os {
 
   constructor(readonly host: Host, net: Net) {
     const config = host.config ?? DEFAULT_CONFIG;
-    this.k = new Kern({ net, config, lim: host.lim, setId: host.setId ?? false, wasiGuest: host.wasiGuest });
+    this.k = new Kern({ net, config, lim: host.lim, setId: host.setId ?? false, wasiGuest: host.wasiGuest, operations: host.operations });
     this.k.ttyFn = (x, e) => { Promise.resolve(host.put(x, e ? "err" : "out")).catch(console.error); };
     image(this.k);
     this.tty = new Tty(

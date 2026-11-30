@@ -5,7 +5,7 @@ import { ensure, withValue, indexedValue, requireValue, bad } from "../../thistl
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { norm } from "../../thistle/src/fs/vfs.js";
-import { Asm } from "../../thistle/thistle-asm/asm.js";
+import { Asm } from "../../thistle/thistle-asm/assembler.js";
 import { Link } from "../../thistle/thistle-asm/link.js";
 import { Bin, Exe, Obj, codec } from "../../thistle/thistle-asm/fmt.js";
 import type { Rel, Sec, Sym } from "../../thistle/thistle-asm/fmt.js";
@@ -77,7 +77,7 @@ default: { i++; }
       for (const p of q) try { return { src: s.read(p), file: p }; } catch { /* Search paths are meant to miss. */ }
       throw new Error(`include not found: ${name}`);
     };
-    const z = new Asm(load, { debug, defs, arch }).run(src, file === "-" ? "<stdin>" : norm(file, s.cwd));
+    const z = new Asm(s.k.operations, load, { debug, defs, arch }).run(src, file === "-" ? "<stdin>" : norm(file, s.cwd));
     for (const w of z.warn) await s.err(`as: warning: ${w}\n`);
     const b = codec.pack(z.obj); if (out === "-") await s.out(b); else put(s, out, b, 0o644);
     if (list) s.write(list, z.list);

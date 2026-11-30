@@ -1,3 +1,4 @@
+import { fallbackValue } from "../../thistle/src/core/err.js";
 import { firstArgument, takeArgument } from "../core/arguments.js";
 import { ensure, withValue, indexedValue, requireValue, bad, KErr } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
@@ -6,7 +7,7 @@ import { Dir, fmtMode, norm, Reg, Sym } from "../../thistle/src/fs/vfs.js";
 import type { VNode } from "../../thistle/src/fs/vfs.js";
 import { cols, globRx, size } from "./util.js";
 
-const base = (p: string): string => norm(p).split("/").filter(Boolean).at(-1) ?? "/";
+const base = (p: string): string => fallbackValue(norm(p).split("/").filter(Boolean).at(-1), () => "/");
 const join = (a: string, b: string): string => a === "/" ? `/${b}` : `${a.replace(/\/$/, "")}/${b}`;
 
 // The upstream VFS exposes directory entries, so an existing destination
@@ -75,7 +76,7 @@ export class Ls extends App {
 
 async function printCat(s: Sys, text: string, line: number | null): Promise<number | null> {
   if (line === null) { await s.out(text); return null; }
-  const lines = withValue(text.match(/.*(?:\n|$)/g), value => value.filter(Boolean)) ?? [];
+  const lines = fallbackValue(withValue(text.match(/.*(?:\n|$)/g), value => value.filter(Boolean)), () => []);
   let next = line;
   for (const value of lines) await s.out(`${String(next++).padStart(6)}\t${value}`);
   return next;
@@ -190,7 +191,7 @@ export class Cp extends App {
     const rec = a.includes("-r") || a.includes("-R");
     const q = a.filter(x => x !== "-r" && x !== "-R");
     if (q.length < 2) bad("EINVAL", "cp: source and destination required");
-    const dst = requireValue(q.pop() ?? null, "src/apps/fs.ts:129");
+    const dst = requireValue(fallbackValue(q.pop(), () => null), "src/apps/fs.ts:129");
     const many = q.length > 1;
     if (many && s.stat(dst).kind !== "dir") bad("ENOTDIR", dst);
     const go = (a0: string, b0: string): void => {
@@ -216,7 +217,7 @@ export class Mv extends App {
   constructor() { super("mv", "Move or rename files.", "mv source ... dest"); }
   override async run(s: Sys, a: string[]): Promise<number> {
     if (a.length < 2) bad("EINVAL", "mv: source and destination required");
-    const dst = requireValue(a.pop() ?? null, "src/apps/fs.ts:150");
+    const dst = requireValue(fallbackValue(a.pop(), () => null), "src/apps/fs.ts:150");
     // This documented best-effort fallback intentionally continues after the optional operation fails.
     //@cg-expect-warning
     for (const p of a) { let q = dst; try { if (s.stat(dst).kind === "dir") q = join(norm(dst, s.cwd), base(p)); } catch { /* plain rename */ } s.mv(p, q); }
@@ -282,10 +283,10 @@ export class Find extends App {
 
 export class BaseName extends App {
   constructor() { super("basename", "Strip directory components.", "basename path"); }
-  override async run(s: Sys, a: string[]): Promise<number> { const p = a[0] ?? bad("EINVAL", "path required"); await s.out(base(p) + "\n"); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { const p = fallbackValue(a[0], () => bad("EINVAL", "path required")); await s.out(base(p) + "\n"); return 0; }
 }
 
 export class DirName extends App {
   constructor() { super("dirname", "Strip the final path component.", "dirname path"); }
-  override async run(s: Sys, a: string[]): Promise<number> { const x = a[0] ?? bad("EINVAL", "path required"); const p = x.replace(/\/+$/, ""); await s.out((p.slice(0, p.lastIndexOf("/")) || (p.startsWith("/") ? "/" : ".")) + "\n"); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { const x = fallbackValue(a[0], () => bad("EINVAL", "path required")); const p = x.replace(/\/+$/, ""); await s.out((p.slice(0, p.lastIndexOf("/")) || (p.startsWith("/") ? "/" : ".")) + "\n"); return 0; }
 }

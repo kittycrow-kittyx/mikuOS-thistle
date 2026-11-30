@@ -1,3 +1,4 @@
+import { fallbackValue } from "../../thistle/src/core/err.js";
 import { Stream } from "../../thistle/src/io/stream.js";
 import { argumentPrefix, firstArgument } from "../core/arguments.js";
 import { ensure, withValue, indexedValue, requireValue, KErr, bad, msg, mappedValue } from "../../thistle/src/core/err.js";
@@ -321,9 +322,7 @@ export class Shell {
 
     for (const r of split(commandSource)) {
       const env = this.s.env() as Map<string, string>;
-      const u = parse(
-        lex(r.src, env, this.s.pid, code, this.lastBg),
-      )[0] ?? bad("EINVAL", "empty command");
+      const u = fallbackValue(parse(lex(r.src, env, this.s.pid, code, this.lastBg))[0], () => bad("EINVAL", "empty command"));
 
       u.gate = r.gate;
       u.bg = r.bg;
@@ -533,9 +532,9 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   }
 
   private base(): Io {
-    const sin = withValue((this.s.p.fds.get(0)), value => value.input) ?? bad("EBADF", "shell stdin");
-    const sout = withValue((this.s.p.fds.get(1)), value => value.output) ?? bad("EBADF", "shell stdout");
-    const serr = withValue((this.s.p.fds.get(2)), value => value.output) ?? bad("EBADF", "shell stderr");
+    const sin = fallbackValue(withValue(this.s.p.fds.get(0), value => value.input), () => bad("EBADF", "shell stdin"));
+    const sout = fallbackValue(withValue(this.s.p.fds.get(1), value => value.output), () => bad("EBADF", "shell stdout"));
+    const serr = fallbackValue(withValue(this.s.p.fds.get(2), value => value.output), () => bad("EBADF", "shell stderr"));
     return { sin, sout, serr };
   }
 
@@ -570,7 +569,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       case ":": return 0;
       case "command": return this.commandBuiltin(a);
       case "cd": {
-        const p = (firstArgument(a)) === "-" ? String(this.s.env("OLDPWD") ?? bad("ENOENT", "OLDPWD is not set")) : a[0] ?? mappedValue(this.s.p.env, "HOME", "/");
+        const p = (firstArgument(a)) === "-" ? String(fallbackValue(this.s.env("OLDPWD"), () => bad("ENOENT", "OLDPWD is not set"))) : fallbackValue(a[0], () => mappedValue(this.s.p.env, "HOME", "/"));
         this.s.cd(p); if ((firstArgument(a)) === "-") await this.s.out(this.s.cwd + "\n"); return 0;
       }
       case "export":
@@ -737,7 +736,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
 
   private job(s: string): Job {
     const id = Number(s.replace(/^%/, ""));
-    return this.jobs.get(id) ?? bad("ESRCH", `job ${s}`);
+    return fallbackValue(this.jobs.get(id), () => bad("ESRCH", `job ${s}`));
   }
 
   private async foreground(x: string): Promise<number> {

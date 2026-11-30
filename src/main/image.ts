@@ -3,7 +3,7 @@ import type { Kern } from "../../thistle/src/core/kernel.js";
 import { rootEntryKind, rootPathKind, resetLiveDirectory } from "./root-files.js";
 import { dec, enc } from "../../thistle/src/io/stream.js";
 import { apps, refreshBuiltinRescues } from "../apps/index.js";
-import { Asm } from "../../thistle/thistle-asm/asm.js";
+import { Asm } from "../../thistle/thistle-asm/assembler.js";
 import { Link } from "../../thistle/thistle-asm/link.js";
 import { codec } from "../../thistle/thistle-asm/fmt.js";
 import { CRT032_TAS, CRT0_TAS, FIB_TAS, HELLO32_TAS, HELLO_TAS, SYS32_TAS, SYS_TAS } from "../../thistle/thistle-asm/lib.js";
@@ -183,12 +183,12 @@ export const image = (k: Kern): void => {
   apps(k);
   k.fs.symlink("/bin/thsh", "/bin/-sh", k.fs.authority);
   const inc = (name: string): { src: string; file: string } => ({ src: k.fs.read(name, k.fs.authority), file: name });
-  const crt = new Asm(inc, {"defs": {}, "arch": "thistle64",  debug: true }).run(CRT0_TAS, "/usr/lib/thistle/crt0.tas").obj;
+  const crt = new Asm(k.operations, inc, {"defs": {}, "arch": "thistle64",  debug: true }).run(CRT0_TAS, "/usr/lib/thistle/crt0.tas").obj;
   f("/usr/lib/thistle/crt0.to", codec.pack(crt));
-  const crt32 = new Asm(inc, {"defs": {},  debug: true, arch: "thistle32" }).run(CRT032_TAS, "/usr/lib/thistle32/crt0.tas").obj;
+  const crt32 = new Asm(k.operations, inc, {"defs": {},  debug: true, arch: "thistle32" }).run(CRT032_TAS, "/usr/lib/thistle32/crt0.tas").obj;
   f("/usr/lib/thistle32/crt0.to", codec.pack(crt32));
   for (const [name, src] of [["hello", HELLO_TAS], ["fib", FIB_TAS]] as const) {
-    const obj = new Asm(inc, {"defs": {}, "arch": "thistle64",  debug: true }).run(src, `/usr/share/thistle/examples/${name}.tas`).obj;
+    const obj = new Asm(k.operations, inc, {"defs": {}, "arch": "thistle64",  debug: true }).run(src, `/usr/share/thistle/examples/${name}.tas`).obj;
     f(`/usr/share/thistle/examples/${name}.to`, codec.pack(obj));
     const exe = new Link().run([obj], {"entry": null, "base": null, "mem": null,  names: [`${name}.to`] }).exe;
     const bin = codec.pack(exe);
@@ -201,7 +201,7 @@ export const image = (k: Kern): void => {
       k.fs.symlink(`/usr/bin/${name}.39`, `/bin/${name}.39`, k.fs.authority);
     }
   }
-  const old = new Asm(inc, {"defs": {},  debug: true, arch: "thistle32" }).run(HELLO32_TAS, "/usr/share/thistle/examples/hello32.tas").obj;
+  const old = new Asm(k.operations, inc, {"defs": {},  debug: true, arch: "thistle32" }).run(HELLO32_TAS, "/usr/share/thistle/examples/hello32.tas").obj;
   f("/usr/share/thistle/examples/hello32.to", codec.pack(old));
   f("/usr/bin/hello32.txe", codec.pack(new Link().run([old], {"entry": null, "base": null, "mem": null,  names: ["hello32.to"] }).exe), 0o755);
   k.fs.symlink("/usr/bin/hello32.txe", "/bin/hello32.txe", k.fs.authority);
