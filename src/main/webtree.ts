@@ -32,8 +32,7 @@ interface FD extends FH {
 interface Nav { storage: { getDirectory(): Promise<FD> } | null; }
 interface Pick { showDirectoryPicker: (() => Promise<FD>) | null; }
 
-// The shared shape is an inherited protocol; runtime identities and payload roles remain distinct.
-//@cg-expect-warning
+// Overlay metadata retains filesystem identity without embedding the file payload.
 interface OverlayMeta extends Omit<TreeEnt, "data" | "source"> {
   base: boolean | null;
 }

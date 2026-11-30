@@ -204,6 +204,7 @@ export class LineEditor {
   }
 
   render(): void {
+    // Reverse search owns the prompt until dismissed; ordinary rendering keeps the suggestion suffix outside the editable buffer and restores the cursor by visible character count.
     if (this.host.busy()) return;
 
     if (this.reverse) {
@@ -250,6 +251,7 @@ export class LineEditor {
   }
 
   private complete(backwards: boolean): void {
+    // Here-documents accept literal tabs; an existing candidate list cycles in either direction before a fresh completion query is made.
     if (this.heredoc) {
       this.insert("\t");
       return;
@@ -581,7 +583,7 @@ const state = requireValue(this.reverse, "reverse search state");
   }
 
   private previousHistory(): void {
-
+      // Prefix search takes precedence; entering ordinary history saves the unfinished command so forward navigation can recover it.
       if (this.prefixHistoryPrevious()) return;
 
       const entries = this.entries();
