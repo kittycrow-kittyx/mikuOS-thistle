@@ -3,7 +3,7 @@
 import { firstArgument, takeArgument } from "../core/arguments.js";
 import { ensure } from "../../thistle/src/core/err.js";
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { bad } from "../../thistle/src/core/err.js";
@@ -46,7 +46,7 @@ export class AsApp extends ToolApp {
     const a = [...av], inc: string[] = [], defs: Record<string, string> = {};
     let out = "a.to", list = "", debug = false, arch: "thistle32" | "thistle64" = "thistle64";
     for (let i = 0; i < a.length;) {
-      const x = requireValue(a[i] ?? null, "src/apps/asm.ts:34");
+      const x = requireValue(indexedValue(a, i), "src/apps/asm.ts:34");
       switch (true) {
 case !!(x === "-g"): {  debug = true; a.splice(i, 1);
 break; }
@@ -96,7 +96,7 @@ export class LdApp extends ToolApp {
     const a = [...av], files: string[] = [];
     let out = "a.txe", entry = "_start", map = "", base: number | null = null, mem: number | null = null;
     for (let i = 0; i < a.length;) {
-      const x = requireValue(a[i] ?? null, "src/apps/asm.ts:68");
+      const x = requireValue(indexedValue(a, i), "src/apps/asm.ts:68");
       switch (true) {
 case !!(x === "-o"): { out = this.val(a, i, "-o");
 break; }
@@ -137,7 +137,7 @@ export class Elf2ThxApp extends ToolApp {
       switch (true) {
 case !!((a[i] ?? null) === "-o"): { out = this.val(a, i, "-o");
 break; }
-case !!(requireValue(a[i] ?? null, "src/apps/asm.ts:94").startsWith("-")): { bad("EINVAL", `elf2thx: unknown option ${(a[i] ?? null)}`);
+case !!(requireValue(indexedValue(a, i), "src/apps/asm.ts:94").startsWith("-")): { bad("EINVAL", `elf2thx: unknown option ${(a[i] ?? null)}`);
 break; }
 default: { i++; }
 }
@@ -175,7 +175,7 @@ export class DisApp extends ToolApp {
       for (const z of sy.filter(v => (x instanceof Exe ? v.val - q.addr : v.val) === at)) await s.out(`\n${hex(pc)} <${z.name}>:\n`);
       const b = q.data.slice(at, at + iz);
       const relocation = rel.findIndex(v => v.off >= at && v.off < at + iz);
-      const r = relocation < 0 ? null : requireValue(rel[relocation] ?? null, "disassembly relocation");
+      const r = relocation < 0 ? null : requireValue(indexedValue(rel, relocation), "disassembly relocation");
       const ins = x.machine === "thistle64" ? text64(decode64(q.data, at), BigInt(pc)) : text(decode(q.data, at), pc);
       await s.out(` ${hex(pc)}: ${[...b].map(v => v.toString(16).padStart(2, "0")).join(" ")}  ${ins}${r ? ` ; ${r.type} ${r.sym}${this.add(r)}` : ""}\n`);
     }

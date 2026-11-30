@@ -1,7 +1,7 @@
 import { argumentPrefix, firstArgument, takeArgument } from "../core/arguments.js";
 import { ensure } from "../../thistle/src/core/err.js";
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { bad } from "../../thistle/src/core/err.js";
@@ -74,7 +74,7 @@ export class DateApp extends App {
   //@cg-expect-warning
   override async run(s: Sys, a: string[]): Promise<number> {
     const d = new Date(), utc = a.includes("-u"), format = a.findIndex(x => x.startsWith("+"));
-    const f = format < 0 ? null : requireValue(a[format] ?? null, "date format");
+    const f = format < 0 ? null : requireValue(indexedValue(a, format), "date format");
     if (!f) { await s.out((utc ? d.toUTCString() : d.toString()) + "\n"); return 0; }
     const g = (k: string): number => {
       switch (k) {
@@ -136,7 +136,7 @@ export class Help extends App {
   override async run(s: Sys, a: string[]): Promise<number> {
     // Shell input is consumed in the selected script or interactive-session mode.
     //@cg-expect-warning
-    if ((firstArgument(a))) { const apps = s.apps(), index = apps.findIndex(v => v.name === (firstArgument(a))); if (index < 0) return 1; const x = requireValue(apps[index] ?? null, "help command"); await s.out(`${x.name}: ${x.desc}\nusage: ${x.use}\n`); return 0; }
+    if ((firstArgument(a))) { const apps = s.apps(), index = apps.findIndex(v => v.name === (firstArgument(a))); if (index < 0) return 1; const x = requireValue(indexedValue(apps, index), "help command"); await s.out(`${x.name}: ${x.desc}\nusage: ${x.use}\n`); return 0; }
     await s.out("mikuOS userland commands:\n\n");
     const q = s.apps();
     for (let i = 0; i < q.length; i += 3) await s.out(q.slice(i, i + 3).map(x => x.name.padEnd(12)).join("") + "\n");

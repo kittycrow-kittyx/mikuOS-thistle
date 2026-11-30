@@ -1,4 +1,4 @@
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { KErr, bad, msg } from "../../thistle/src/core/err.js";
@@ -95,7 +95,7 @@ export class Wget extends App {
     };
     let end = false;
     for (let i = 0; i < a.length; i++) {
-      const x = requireValue(a[i] ?? null, "src/apps/net.ts:83");
+      const x = requireValue(indexedValue(a, i), "src/apps/net.ts:83");
       if (end || !x.startsWith("-") || x === "-") { o.urls.push(x); continue; }
       if (x === "--") { end = true; continue; }
       switch (true) {

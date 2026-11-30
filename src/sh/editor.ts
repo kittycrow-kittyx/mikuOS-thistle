@@ -1,5 +1,5 @@
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import type { Shell } from "./shell.js";
 import { keyMatches } from "./keys.js";
 
@@ -115,7 +115,7 @@ export class LineEditor {
     const entries = this.entries();
 
     for (let index = entries.length - 1; index >= 0; index--) {
-      const entry = requireValue(entries[index] ?? null, "src/sh/editor.ts:116");
+      const entry = requireValue(indexedValue(entries, index), "src/sh/editor.ts:116");
       const candidate = caseSensitive
         ? entry
         : entry.toLocaleLowerCase();
@@ -196,7 +196,7 @@ export class LineEditor {
     const entries = this.entries();
 
     for (let index = entries.length - 1; index >= 0; index--) {
-      const entry = requireValue(entries[index] ?? null, "src/sh/editor.ts:193");
+      const entry = requireValue(indexedValue(entries, index), "src/sh/editor.ts:193");
       const candidate = caseSensitive ? entry : entry.toLocaleLowerCase();
       if (candidate.includes(needle)) output.push(entry);
     }

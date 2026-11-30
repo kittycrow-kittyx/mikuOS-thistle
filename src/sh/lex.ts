@@ -1,6 +1,6 @@
 import { ensure } from "../../thistle/src/core/err.js";
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { bad } from "../../thistle/src/core/err.js";
 
 export interface Word { v: string; q: boolean; }
@@ -116,9 +116,9 @@ const evaluateArithmetic = (
   const tokens = arithmeticTokens(src);
   let at = 0;
 
-  const current = (): ArithmeticToken => requireValue(tokens[at] ?? null, "src/sh/lex.ts:174");
+  const current = (): ArithmeticToken => requireValue(indexedValue(tokens, at), "src/sh/lex.ts:174");
 
-  const take = (): ArithmeticToken => requireValue(tokens[at++] ?? null, "src/sh/lex.ts:176");
+  const take = (): ArithmeticToken => requireValue(indexedValue(tokens, at++), "src/sh/lex.ts:176");
 
   const signed = (value: bigint): bigint =>
     BigInt.asIntN(64, value);
@@ -516,7 +516,7 @@ export const lex = (src: string, env: Map<string, string>, pid: number, last: nu
     if (/\s/.test(c)) { push(); i++; continue; }
     if (c === "#" && !hit) break;
     const index = ops.findIndex(x => src.startsWith(x, i));
-    const op = index < 0 ? null : requireValue(ops[index] ?? null, "shell operator");
+    const op = index < 0 ? null : requireValue(indexedValue(ops, index), "shell operator");
     if (op) { push(); out.push({ v: op, q: false, op: true }); i += op.length; continue; }
     if (c === "\\") {
       ensure(!(++i >= src.length), () => bad("EINVAL", "trailing escape"));
@@ -580,7 +580,7 @@ export const parse = (t: Tok[]): Unit[] => {
   };
 
   for (let i = 0; i < t.length; i++) {
-    const x = requireValue(t[i] ?? null, "src/sh/lex.ts:613");
+    const x = requireValue(indexedValue(t, i), "src/sh/lex.ts:613");
     if (!x.op) { cmd.words.push({ v: x.v, q: x.q }); continue; }
     if (["<<", "<<-", "<", ">", ">>", "2>", "2>>"].includes(x.v)) {
       cmd.redir.push(readRedirection(x, t[++i] ?? null));

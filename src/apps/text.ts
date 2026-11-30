@@ -1,6 +1,6 @@
 import { argumentPrefix, firstArgument, takeArgument } from "../core/arguments.js";
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App, FnApp } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { bad } from "../../thistle/src/core/err.js";
@@ -270,14 +270,14 @@ const b64e = (b: Uint8Array): string => {
   let s = ""; for (const x of b) s += String.fromCharCode(x);
   if (typeof btoa === "function") return btoa(s);
   const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let out = ""; for (let i = 0; i < b.length; i += 3) { const n = (requireValue(b[i] ?? null, "src/apps/text.ts:223") << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0); out += abc.charAt((n >> 18) & 63) + abc.charAt((n >> 12) & 63) + (i + 1 < b.length ? abc.charAt((n >> 6) & 63) : "=") + (i + 2 < b.length ? abc.charAt(n & 63) : "="); } return out;
+  let out = ""; for (let i = 0; i < b.length; i += 3) { const n = (requireValue(indexedValue(b, i), "src/apps/text.ts:223") << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0); out += abc.charAt((n >> 18) & 63) + abc.charAt((n >> 12) & 63) + (i + 1 < b.length ? abc.charAt((n >> 6) & 63) : "=") + (i + 2 < b.length ? abc.charAt(n & 63) : "="); } return out;
 };
 
 const b64d = (x: string): Uint8Array => {
   x = x.replace(/\s/g, "");
   if (typeof atob === "function") return Uint8Array.from(atob(x), c => c.charCodeAt(0));
   const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; const out: number[] = [];
-  for (let i = 0; i < x.length; i += 4) { const n = (abc.indexOf(requireValue(x[i] ?? null, "src/apps/text.ts:230")) << 18) | (abc.indexOf(requireValue(x[i + 1] ?? null, "src/apps/text.ts:230")) << 12) | ((abc.indexOf(requireValue(x[i + 2] ?? null, "src/apps/text.ts:230")) & 63) << 6) | (abc.indexOf(requireValue(x[i + 3] ?? null, "src/apps/text.ts:230")) & 63); out.push((n >> 16) & 255); if (x.charAt(i + 2) !== "=") out.push((n >> 8) & 255); if (x.charAt(i + 3) !== "=") out.push(n & 255); } return new Uint8Array(out);
+  for (let i = 0; i < x.length; i += 4) { const n = (abc.indexOf(requireValue(indexedValue(x, i), "src/apps/text.ts:230")) << 18) | (abc.indexOf(requireValue(indexedValue(x, i + 1), "src/apps/text.ts:230")) << 12) | ((abc.indexOf(requireValue(indexedValue(x, i + 2), "src/apps/text.ts:230")) & 63) << 6) | (abc.indexOf(requireValue(indexedValue(x, i + 3), "src/apps/text.ts:230")) & 63); out.push((n >> 16) & 255); if (x.charAt(i + 2) !== "=") out.push((n >> 8) & 255); if (x.charAt(i + 3) !== "=") out.push(n & 255); } return new Uint8Array(out);
 };
 
 export class Base64 extends App {

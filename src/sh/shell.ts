@@ -3,7 +3,7 @@ import { argumentPrefix, firstArgument } from "../core/arguments.js";
 import { ensure } from "../../thistle/src/core/err.js";
 import type { TerminalState } from "../../thistle/src/io/stream.js";
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { KErr, bad, msg } from "../../thistle/src/core/err.js";
 import { Fd } from "../../thistle/src/core/proc.js";
 import type { Io, Proc } from "../../thistle/src/core/proc.js";
@@ -204,9 +204,9 @@ export class Shell {
     const lines = src.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
     const output: string[] = [];
     for (let i = 0; i < lines.length; i++) {
-      let line = requireValue(lines[i] ?? null, "src/sh/shell.ts:209");
+      let line = requireValue(indexedValue(lines, i), "src/sh/shell.ts:209");
       while (continues(line) && i + 1 < lines.length) {
-        line = line.slice(0, -1) + requireValue(lines[++i] ?? null, "src/sh/shell.ts:211");
+        line = line.slice(0, -1) + requireValue(indexedValue(lines, ++i), "src/sh/shell.ts:211");
       }
       output.push(line);
     }
@@ -228,9 +228,9 @@ export class Shell {
     const bodies: string[] = [];
 
     for (let lineAt = 0; lineAt < lines.length; lineAt++) {
-      let command = requireValue(lines[lineAt] ?? null, "src/sh/shell.ts:231");
+      let command = requireValue(indexedValue(lines, lineAt), "src/sh/shell.ts:231");
       while (continues(command) && lineAt + 1 < lines.length) {
-        command = command.slice(0, -1) + requireValue(lines[++lineAt] ?? null, "src/sh/shell.ts:233");
+        command = command.slice(0, -1) + requireValue(indexedValue(lines, ++lineAt), "src/sh/shell.ts:233");
       }
       commands.push(command);
 
@@ -241,7 +241,7 @@ export class Shell {
         let terminated = false;
 
         while (++lineAt < lines.length) {
-          const original = requireValue(lines[lineAt] ?? null, "src/sh/shell.ts:244");
+          const original = requireValue(indexedValue(lines, lineAt), "src/sh/shell.ts:244");
           const line = request.stripTabs
             ? original.replace(/^\t+/, "")
             : original;
@@ -431,7 +431,7 @@ export class Shell {
 
   private words(c: Cmd): string[] {
     let w = c.words;
-    const a = (w[0] ?? null) ? (this.aliases.get(requireValue((w[0] ?? null), "src/sh/shell.ts:435").v) ?? null) : null;
+    const a = (w[0] ?? null) ? (this.aliases.get(requireValue((indexedValue(w, 0)), "src/sh/shell.ts:435").v) ?? null) : null;
     if (a) {
       const env = this.s.env() as Map<string, string>;
       const x = lex(a, env, this.s.pid, this.last, this.lastBg).filter(t => !t.op).map(t => ({ v: t.v, q: t.q }));
@@ -470,24 +470,24 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   // Command, job and here-document state remain scoped to their current execution phase.
   private async unit(u: Unit): Promise<number> {
     if (u.pipe.length === 1 && !u.bg) {
-      const a = this.words(requireValue(u.pipe[0] ?? null, "src/sh/shell.ts:456"));
+      const a = this.words(requireValue(indexedValue(u.pipe, 0), "src/sh/shell.ts:456"));
       const asn = this.assign(a);
       // Command, job and here-document state remain scoped to their current execution phase.
       //@cg-expect-warning
       if (!asn.a.length) { for (const [k, v] of asn.val) this.s.setenv(k, v); return 0; }
       // Command, job and here-document state remain scoped to their current execution phase.
       //@cg-expect-warning
-      if ((asn.a[0] ?? null) && built.has((requireValue(asn.a[0] ?? null, "src/sh/shell.ts:472")))) {
+      if ((asn.a[0] ?? null) && built.has((requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:472")))) {
         for (const [k, v] of asn.val) this.s.setenv(k, v);
-        const io = this.io(requireValue(u.pipe[0] ?? null, "src/sh/shell.ts:461"), this.base());
-        return this.withIo(io, () => this.bi(requireValue(asn.a[0] ?? null, "src/sh/shell.ts:462"), asn.a.slice(1)));
+        const io = this.io(requireValue(indexedValue(u.pipe, 0), "src/sh/shell.ts:461"), this.base());
+        return this.withIo(io, () => this.bi(requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:462"), asn.a.slice(1)));
       }
     }
     const ps: Proc[] = [];
     let sin = this.base().sin;
     let pgid: number | null = null;
     for (let i = 0; i < u.pipe.length; i++) {
-      const c = requireValue(u.pipe[i] ?? null, "src/sh/shell.ts:469");
+      const c = requireValue(indexedValue(u.pipe, i), "src/sh/shell.ts:469");
       const raw = this.words(c);
       const asn = this.assign(raw);
       const a = asn.a;
@@ -693,7 +693,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     if (!Number.isSafeInteger(count) || count < 0) bad("EINVAL", "history count");
     const start = Math.max(0, this.hist.length - count);
     for (let index = start; index < this.hist.length; index++) {
-      const entry = requireValue(this.hist[index] ?? null, "history entry");
+      const entry = requireValue(indexedValue(this.hist, index), "history entry");
       await this.s.out(`${String(index + 1).padStart(5)}  ${entry.replace(/\n/g, "\\n")}\n`);
     }
     return 0;
@@ -804,9 +804,9 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       catch { list = []; }
     } else list = [...new Set([...this.s.apps().map(a => a.name), ...built,
       ...this.aliases.keys(), ...this.pathCommands(x)])].filter(n => n.startsWith(x)).sort();
-    if (list.length === 1) return { line: pre + (list[0] ?? null) + (requireValue(list[0] ?? null, "src/sh/shell.ts:714").endsWith("/") ? "" : " "), list };
+    if (list.length === 1) return { line: pre + (list[0] ?? null) + (requireValue(indexedValue(list, 0), "src/sh/shell.ts:714").endsWith("/") ? "" : " "), list };
     if (list.length > 1) {
-      let p = requireValue(list[0] ?? null, "src/sh/shell.ts:716");
+      let p = requireValue(indexedValue(list, 0), "src/sh/shell.ts:716");
       while (p && !list.every(z => z.startsWith(p))) p = p.slice(0, -1);
       // Command, job and here-document state remain scoped to their current execution phase.
       //@cg-expect-warning

@@ -1,7 +1,7 @@
 import { firstArgument, takeArgument } from "../core/arguments.js";
 import { ensure } from "../../thistle/src/core/err.js";
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { Dir, fmtMode, norm, Reg, Sym } from "../../thistle/src/fs/vfs.js";
@@ -45,7 +45,7 @@ export class Ls extends App {
     const ps = a.filter(x => !x.startsWith("-"));
     if (!ps.length) ps.push(".");
     for (let i = 0; i < ps.length; i++) {
-      await this.listOne(s, requireValue(ps[i] ?? null, "ls path"), ps.length > 1, mode);
+      await this.listOne(s, requireValue(indexedValue(ps, i), "ls path"), ps.length > 1, mode);
       if (i < ps.length - 1) await s.out("\n");
     }
     return 0;
@@ -229,7 +229,7 @@ export class Mv extends App {
 
 export class Ln extends App {
   constructor() { super("ln", "Create hard or symbolic links.", "ln [-s] target link"); }
-  override async run(s: Sys, a: string[]): Promise<number> { const sym = (firstArgument(a)) === "-s"; if (sym) a.shift(); if (a.length !== 2) bad("EINVAL", "ln: target and link required"); sym ? s.symlink(requireValue(firstArgument(a), "src/apps/fs.ts:158"), requireValue(a[1] ?? null, "src/apps/fs.ts:158")) : s.link(requireValue(firstArgument(a), "src/apps/fs.ts:158"), requireValue(a[1] ?? null, "src/apps/fs.ts:158")); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { const sym = (firstArgument(a)) === "-s"; if (sym) a.shift(); if (a.length !== 2) bad("EINVAL", "ln: target and link required"); sym ? s.symlink(requireValue(firstArgument(a), "src/apps/fs.ts:158"), requireValue(indexedValue(a, 1), "src/apps/fs.ts:158")) : s.link(requireValue(firstArgument(a), "src/apps/fs.ts:158"), requireValue(indexedValue(a, 1), "src/apps/fs.ts:158")); return 0; }
 }
 
 export class Readlink extends App {
@@ -252,7 +252,7 @@ const symMode = (old: number, x: string): number => {
   let bits = 0;
   for (const w of who.includes("a") ? "ugo" : who) {
     const sh = w === "u" ? 6 : w === "g" ? 3 : 0;
-    for (const c of requireValue(m[3] ?? null, "src/apps/fs.ts:181")) bits |= (c === "r" ? 4 : c === "w" ? 2 : 1) << sh;
+    for (const c of requireValue(indexedValue(m, 3), "src/apps/fs.ts:181")) bits |= (c === "r" ? 4 : c === "w" ? 2 : 1) << sh;
   }
   return (m[2] ?? null) === "+" ? old | bits : (m[2] ?? null) === "-" ? old & ~bits : (old & ~(who.includes("u") || who.includes("a") ? 0o700 : 0) & ~(who.includes("g") || who.includes("a") ? 0o070 : 0) & ~(who.includes("o") || who.includes("a") ? 0o007 : 0)) | bits;
 };
