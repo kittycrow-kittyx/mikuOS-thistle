@@ -13,10 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - bake: stock
-            revision: 30f7c767584737bf001d2f99b7d303b809bb4f0f
-          - bake: verified-lowering
-            revision: ce02403e8f3e506d0339449b5886dad4f0549f60
+          - bake: v1.0.2-candidate
+            revision: 10e4ee21f7229f9cece5a13a427d08e9001a4295
     steps:
       - name: Checkout exact OS and kernel
         uses: actions/checkout@v5
