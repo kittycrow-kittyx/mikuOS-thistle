@@ -123,4 +123,16 @@ Next: repair the upstream lowering contract, with authorisation, so the emitted 
 
 Bake v1.0.2 fixed the iterator type regression; its published tag is unchanged. Bake [v1.0.3](https://github.com/kittycrow-kittyx/bake/releases/tag/v1.0.3) adds relocatable inferred type imports and checks the printed graph at its actual virtual output paths, before publication. Its annotated tag points to `9e323d67b08cdcf75cc82f6364c650a75a52ae0d`. The existing validation-gated release workflow published the source archive and SHA256SUMS. [Validation run 46455717329](https://github.com/kittycrow-kittyx/bake/actions/runs/46455717329) passed strict guards (0 findings), TypeScript, 17 tests and WASM/C/Rust lowering. [Release run 46455962989](https://github.com/kittycrow-kittyx/bake/actions/runs/46455962989) published the release. No old tags were moved and no new branches were created.
 
-The complete mikuOS experiment at [46455478906](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46455478906/job/141977171983) uses the same relocation implementation before the final visitor cleanup and version bump. Bake emits 109 files with 0 errors and warnings; Baguette's TypeScript front end passes. The previous 377 distinct diagnostics and four intermediate absolute-path errors are gone. Baguette now reaches its separate AOT validator and rejects `thistle/thistle-asm/checked.ts:4:9` with BQ2201 (throw semantics). This is an independent contract mismatch: Bake's policy explicitly passes exceptions through, whereas Baguette 1.0.1 and even Bake's declared Baguette 0.2.6 revision reject try/throw. Do not claim full transpilation or weaken exception semantics. Implement a verified native exception/outcome contract, then continue with the full boot graph and numeric ABI. Baguette has not been edited. Both OS compiler workflows now select the exact released Bake v1.0.3 commit. The previously validated Thistle and ThistleASM branches are still unreleased; consolidate in their normal approval/release sequence rather than pretending the integration is on main.
+### Bake v1.0.3 consumer validation
+
+| Check | Run | Result |
+| --- | --- | --- |
+| Canonical kernel | [46456153863](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46456153863) | 0 errors, 0 warnings, 30 files |
+| Complete boot graph | [46456153863](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46456153863) | 0 errors, 0 warnings, 109 files |
+| Baguette 1.0.1 | [46456154254](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46456154254) | TypeScript passes; AOT fails |
+
+Source: OS `1adcecf2f33542ad76bb9e87a938f4ccbbbf4ecb`, Thistle `ce1f486444c9f80540ddb78ef568cc106c6de05a`, Bake `9e323d67b08cdcf75cc82f6364c650a75a52ae0d`.
+
+Baguette diagnostic: `thistle/thistle-asm/checked.ts:4:9 BQ2201`. Bake accepts exception syntax; Baguette rejects it. Native exception/outcome semantics and the numeric boot ABI remain unresolved. ThistleASM and Thistle integration changes remain unreleased.
+
+Both OS compiler workflows pin Bake v1.0.3.
