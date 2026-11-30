@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - bake: relocatable-output-candidate
-            revision: 13b1ca585dd36a65c587404a89c545e7c863c1da
+          - bake: v1.0.3
+            revision: 9e323d67b08cdcf75cc82f6364c650a75a52ae0d
     steps:
       - name: Checkout exact OS and kernel
         uses: actions/checkout@v5
