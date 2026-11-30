@@ -1,5 +1,34 @@
 # Canonical mikuOS Bake lowering handover
 
+## Current integration checkpoint, 30 November 2026
+
+The root kernel gitlink and both dependency receipts select `690f101d848390e9124be2a002fd5e21bbf2031a` on Thistle's isolated consolidation branch. The OS source is on `fix/single-kernel-integration`. This section supersedes earlier counts below. Bake, its flags, the boot entry, installed commands, and the nested assembler pin are unchanged.
+
+| Exact-source check | Result |
+| --- | --- |
+| Full OS lowering | 8 BK1002 errors, 520 warnings, no emitted files (previously 27/525) |
+| Kernel-only control | 0 errors, 0 warnings, 30 emitted files |
+| OS TypeScript and hosted suite | Passed; 69 tests |
+| Canonical boot | Reached input using .thistle.base, found /bin/dd and copied the expected bytes |
+| Kernel suite | 97 passed |
+| Strict Code Guards | Consult CI for this revision; local functional success does not establish a pass |
+
+The previous 21 kernel-side errors in descriptor inheritance, file creation, globbing, guest decoding, PATH search, startup, process replacement, network requests, VM syscalls, open, rename and mapping rollback no longer occur at those sites. Cleanup runs through finally blocks. Recoverable filesystem probes accept explicit errno lists. Process image replacement retains the actual exception object. Named coroutine methods implement guest writes, open preparation, process execution and redirects. A first trial produced four BK2003 async closure errors; none remain.
+
+Every outstanding error in the exact full report:
+
+| Source | Location | What must be preserved |
+| --- | --- | --- |
+| thistle/src/core/err.ts | 62 | Synchronous host exceptions can carry arbitrary thrown values. Preserve error identity and translate documented guest errors. |
+| thistle/src/core/err.ts | 68 | Both synchronous throws and delayed rejections from external operations reach the async boundary; preserve failure and cleanup ordering. |
+| thistle/thistle-asm/asm.ts | 96, 100 | Preprocessing and per-line assembly diagnostics; retain original AsmErr and the source location. |
+| thistle/thistle-asm/pre.ts | 156, 158 | Include filename decoding and resolver failures; retain file and line. |
+| thistle/thistle-asm/pre.ts | 165 | Only defer unresolved definitions; do not swallow unrelated failures. |
+| thistle/thistle-asm/pre.ts | 230 | Absolute-expression parsing and safe integer validation. |
+
+Next: replace the two dynamic host crossings with an explicit typed success/failure contract at the operation and provider boundary. Preserve arbitrary foreign failure handling on the actual external side, and test permission errors, cancellation, exec replacement and rejection after asynchronous I/O. Strengthen tests for primitive throws and messages before relying on full behavioural parity. Do not cast a caught unknown or exclude these functions. The six remaining assembler locations are in immutable ThistleASM v2.1.1, commit `92669473f6581c72c14b3c73ec9fa47773abaa71`. An isolated dependency change requires the owner's decision. Until then preserve installed as/ld and continue integration fixes. Inspect strict CI independently. The full-graph workflow and reproduction commands below remain authoritative.
+
+
 Updated: 27 November 2026. This is a continuation checkpoint, not a completion claim.
 
 ## Objective and acceptance
