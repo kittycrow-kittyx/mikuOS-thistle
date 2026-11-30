@@ -77,3 +77,44 @@ Inspect the exact PR head, dependency receipts, CI logs and uploaded reports. Re
 The final Bake milestone is verified at OS `8d4d71e058dafe20f8c000343aab7f18e84972c4`, Thistle `ce1f486444c9f80540ddb78ef568cc106c6de05a`, ThistleASM `7b2867560e73adad2f19845d0f24412de8b175d7`. Final CI receipts: [Bake](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46451174859), [OS](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46451175318), [kernel](https://github.com/kittycrow-kittyx/thistle/actions/runs/46451047298), [kernel compiler](https://github.com/kittycrow-kittyx/thistle/actions/runs/46451047160), [assembler](https://github.com/kittycrow-kittyx/thistle-asm/actions/runs/46449491839).
 
 The full Baguette experiment uses the same boot entry, without intrinsic module omissions or source changes. Baguette's kernel-only opt-in provenance contract rejects the host-side kernel adapter and is inappropriate for a whole-programme diagnostic run. The OS pin verifier remains mandatory. General consumer mode is used; this is not a claim of an accepted production ABI. The boot export is the actual existing function, not a replacement stub. The matrix compares Baguette's stock Bake pin against the revision that passed full OS lowering. Both compiler repositories remain unchanged. Inspect the logs and artifacts before claiming transpilation or compilation success. The existing Bake and strict validation workflows remain intact. Do not merge a failing experiment or edit upstream compilers without separate approval.
+
+## Verified full-programme Baguette baseline
+
+[Experiment 46452903619](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46452903619), source `8d42fc6f9481f5fa67be32e177a9bcdfae76169c`. [Stock Bake job](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46452903619/job/141967945419) and [verified Bake revision job](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46452903619/job/141967946129) both completed with failure. Each reports 0 Bake errors, 0 warnings, 109 emitted files, and 107 source modules prepared. Both fail Baguette's TypeScript front end with 377 distinct location/message pairs across 30 files. No complete WASM/WAT generation occurred.
+
+The original OS project uses `strict: true` and `noUncheckedIndexedAccess: true`. Bake's `src/lower.ts` `lowerForOf` emits an unchecked `array[index]` binding for a typed array for-of. Under this configuration that expression can include undefined in its inferred type even when the loop is bounded by length. The firstArgument and argumentPrefix functions in `src/core/arguments.ts` are clear examples. This diagnosis is supported by the original source, lowering implementation and CI logs; no local Bake run is claimed. Audit other lowering transformations before attributing every diagnostic to this single cause.
+
+| Generated source path | Distinct diagnostics |
+| --- | ---: |
+| `thistle/src/native/vfs-image.ts` | 66 |
+| `src/sh/shell.ts` | 63 |
+| `thistle/thistle-asm/link.ts` | 51 |
+| `thistle/src/vm/rv64.ts` | 29 |
+| `src/apps/asm.ts` | 25 |
+| `thistle/src/vm/vm.ts` | 20 |
+| `src/apps/fs.ts` | 19 |
+| `thistle/thistle-asm/assembler.ts` | 15 |
+| `src/apps/proc.ts` | 11 |
+| `src/apps/text.ts` | 11 |
+| `thistle/src/vm/vm64.ts` | 11 |
+| `thistle/src/core/kernel.ts` | 8 |
+| `thistle/thistle-asm/fmt.ts` | 7 |
+| `src/main/image.ts` | 5 |
+| `thistle/src/host/backing.ts` | 5 |
+| `thistle/src/host/mount.ts` | 5 |
+| `src/sh/lex.ts` | 3 |
+| `thistle/src/host/snapshot.ts` | 3 |
+| `thistle/src/native/host-memory.ts` | 3 |
+| `src/apps/file.ts` | 2 |
+| `src/apps/net.ts` | 2 |
+| `src/apps/sys.ts` | 2 |
+| `src/core/arguments.ts` | 2 |
+| `thistle/src/core/sys.ts` | 2 |
+| `thistle/src/io/stream.ts` | 2 |
+| `src/apps/index.ts` | 1 |
+| `src/sh/keys.ts` | 1 |
+| `thistle/src/core/fd.ts` | 1 |
+| `thistle/src/fs/paths.ts` | 1 |
+| `thistle/src/vm/linux-events.ts` | 1 |
+
+Next: repair the upstream lowering contract, with authorisation, so the emitted graph passes the same strict TypeScript settings; add output-typechecking and regression tests (generic arrays, sparse arrays, typed arrays, tuple/destructured bindings). Do not hide failures by changing noUncheckedIndexedAccess, inserting blanket non-null assertions, editing generated output, excluding modules or substituting a kernel. Then rerun both full Baguette jobs and examine later AOT validation and ABI errors. Baguette currently rejects JavaScript try/throw and requires a numeric exported ABI; these are possible subsequent blockers, not yet measured by this run. No upstream edits were made. The full boot graph, dependency pins and existing green validation remain unchanged.
