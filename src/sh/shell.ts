@@ -211,8 +211,7 @@ export class Shell {
     return output.join("\n");
   }
 
-  // Command, job and here-document state remain scoped to their current execution phase.
-  //@cg-expect-warning
+  /** Consume each here-document body before parsing the next command; preserve literal newlines and apply tab stripping only when requested. */
   private embeddedHereDocs(src: string): {
     src: string;
     bodies: string[];

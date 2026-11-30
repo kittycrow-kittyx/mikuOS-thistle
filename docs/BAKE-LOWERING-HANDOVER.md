@@ -13,7 +13,7 @@
 | Component | Branch or revision |
 | --- | --- |
 | mikuOS-thistle | `fix/single-kernel-integration` (PR 2) |
-| Thistle | `refactor/single-canonical-kernel` (PR 4), `68cc1c4c8cc6868925988f92a78b43a3056ade71` |
+| Thistle | `refactor/single-canonical-kernel` (PR 4), `e006661e9454ab87df63aa38747a5e2c89518b3a` |
 | ThistleASM | `fix/explicit-host-outcomes`, `7b2867560e73adad2f19845d0f24412de8b175d7` |
 | Bake | `ce02403e8f3e506d0339449b5886dad4f0549f60` |
 | Bun | 1.4.5 |
@@ -39,7 +39,11 @@ The root Thistle gitlink is the only kernel source. The nested assembler gitlink
 | Kernel `1ca93fc` | [Compiler 46434548906](https://github.com/kittycrow-kittyx/thistle/actions/runs/46434548906) | Pass |
 | ASM `7b28675` | [Validation 46449491839](https://github.com/kittycrow-kittyx/thistle-asm/actions/runs/46449491839) | Strict guards, TypeScript and regression tests pass. |
 
-Current candidate: inspect fresh CI for the exact OS head and its kernel pin before declaring acceptance. The OS and kernel checked-access migrations address the reported strict findings; new diagnostic results are authoritative. The assembler contains local checked expectations for unavoidable raw JavaScript lookup and thrown-value boundaries. Each expectation has a justification and regression coverage. No global detector or severity settings change.
+| Kernel `68cc1c4` | [Validation 46449791672](https://github.com/kittycrow-kittyx/thistle/actions/runs/46449791672) | One strict warning (RV64 syscall dispatcher complexity); process-phase TS2345; all functional test groups pass. |
+| OS `632a2c3` | [Validation 46450064388](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46450064388) | One stale guard expectation; process-phase TS2345; hosted and interactive boot/dd pass. |
+| OS `632a2c3` | [Bake 46450064401](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46450064401) | Kernel control passes; full graph stops at TS2345. |
+
+Current candidate: direct native phase decoding, six RV64 syscall handler families retaining all 104 cases, and explicit here-document documentation. Inspect fresh CI for the exact OS head and its kernel pin before declaring acceptance. The OS and kernel checked-access migrations address the reported strict findings; new diagnostic results are authoritative. The assembler contains local checked expectations for unavoidable raw JavaScript lookup and thrown-value boundaries. Each expectation has a justification and regression coverage. No global detector or severity settings change.
 
 Historical evidence and original recovery notes remain available in [the preceding handover](https://github.com/kittycrow-kittyx/mikuOS-thistle/blob/4bbb5d4b7ca78e470f4dae9d4b753d7e9e9e840b/docs/BAKE-LOWERING-HANDOVER.md).
 
