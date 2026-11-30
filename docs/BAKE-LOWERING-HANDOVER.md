@@ -1,3 +1,32 @@
+# Recovery checkpoint: 30 November 2026
+
+## Status and scope
+
+This supersedes the counts below. The previous agent reported 0 errors, 0 warnings, 109 emitted files, 69 hosted tests and a successful real boot/dd locally, but its final kernel and OS source were not published. This continuation reconstructs the remaining work from the actual published CI diagnostics. Do not represent the previous local output as evidence for this reconstruction.
+
+Published candidate chain:
+- Assembler branch `fix/explicit-host-outcomes`: `4ddd7da54bd7048e15486cc23c26030753dd947d`, based on recovered `2828c3e98422d6dbc5ecfa6a56c93e618e99d825`.
+- Kernel branch `refactor/single-canonical-kernel`: `1ca93fc0277a5793faafcc40e47e3b6ad78a2277`, following `9c6ce7d`, `ecb20ed`, `7d4baa0`, and `6f3474a`.
+- OS branch `fix/single-kernel-integration`: source reconstruction `295cf578fe65fc73360e323fc01c0e660171c785`, followed by this pin/receipt checkpoint.
+
+The assembler portable constructor takes the explicit Operations provider, including its preprocessor. The hosted Asm wrapper remains available for standalone JavaScript users. The host adapter catches arbitrary JavaScript exceptions, preserves Error identity and the foreign cause, and offers the kernel's previous generic message for non-string foreign failures. The canonical Kern and Vfs use the provider per instance, not a global. mikuOS hosted boot supplies it; the portable boot graph calls the real assembler and retains all installed commands. Kernel and OS lookup changes replace all published non-assembler BK3001 sites with explicit single-evaluation lazy defaults; the pinned assembler candidate contains the earlier 282-warning remediation. No Bake or Baguette source or flag changed. There is no extra kernel copy or disabled strict check.
+
+## Fresh CI evidence
+
+- [Full lowering 46434316635](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46434316635): kernel control passed 0 errors/0 warnings/30 emitted files; full graph stopped on TS2345 at thistle/src/host/snapshot.ts:38 (nullable size captured inside fallback). The full result was 1 error, 0 warnings, 0 emitted files, so Bake diagnostics were not yet established. Kernel commit `1ca93fc0277a5793faafcc40e47e3b6ad78a2277` stores a narrowed const size before creating the lazy closure. This checkpoint selects that fix and requests fresh CI.
+- [Kernel compiler validation 46434127165](https://github.com/kittycrow-kittyx/thistle/actions/runs/46434127165) passed for 6f3474a, including native target builds.
+- [Kernel strict validation 46434130455](https://github.com/kittycrow-kittyx/thistle/actions/runs/46434130455) was in progress when checked.
+- [OS validation 46434317533](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46434317533) was in progress when checked.
+- [Assembler validation 46433975695](https://github.com/kittycrow-kittyx/thistle-asm/actions/runs/46433975695) failed strict Code Guards with 301 errors and zero warnings, chiefly CG305 on undefined-sensitive arguments to fallbackValue. Type checks and tests were skipped by the workflow after guard failure. Do not claim guards passed. Replace unchecked lookup arguments with checked array/map/record access contracts, preserve lazy defaults and present falsy values, and address the other strict findings. Do not reduce rule coverage. The hosted wrapper/portable class overlap and preprocessor nested conditional are also reported.
+
+## Next steps
+
+1. Verify this exact OS head and pin, then inspect the new full Bake job log and diagnostic report. Resolve any remaining TS or BK diagnostics without changing the graph, flags, or compiler dependencies. Do not infer a pass from a TypeScript preflight failure.
+2. Verify hosted tests (69) and actual boot to input with /bin/dd; inspect fresh kernel and assembler strict CI. Strict guards are distinct from Bake; both need evidence. If guard failure skips tests, arrange separate test steps that run even on guard failure while retaining the failing gate.
+3. Publish every coherent source batch and update this handover with exact commit and run IDs. Work is on isolated branches; no main or release update is authorised. The environment in this continuation had no Bun or network to git remote, but the GitHub connector performed actual tree/commit/ref updates and CI reproduced the full source build.
+
+---
+
 # Canonical mikuOS Bake lowering handover
 
 ## Current integration checkpoint, 30 November 2026
