@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: kittycrow-kittyx/baguette
-          ref: 865fd1fe0890b51950308745b64c8cc5053e7625
+          ref: 2f0dd3864c9121a6720ab1a476814778d3e106e8
           path: baguette
           submodules: recursive
       - name: Select experimental Bake dependency
@@ -59,13 +59,13 @@ jobs:
             git -C ../baguette/bake rev-parse HEAD
           } | tee build/baguette/provenance.txt
       - name: Transpile full boot graph and emit WASM and WAT
-        working-directory: mikuos
+        working-directory: baguette
         env:
           BAKE_ENGINE: host
         shell: bash
         run: |
           set -o pipefail
-          bun ../baguette/src/compiler.ts --config baguette.full.config.json --emit-modular-wat 2>&1 | tee build/baguette/compiler.log
+          bun src/compiler.ts --config ../mikuos/baguette.full.config.json --emit-modular-wat 2>&1 | tee ../mikuos/build/baguette/compiler.log
       - name: Upload compiler diagnostics and output
         if: always()
         uses: actions/upload-artifact@v6
