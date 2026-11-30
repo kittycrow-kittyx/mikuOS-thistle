@@ -345,6 +345,7 @@ export class Shell {
     return this.last;
   }
 
+  /** Consume bodies in lexical redirection order, even for commands skipped by conditional gates; expand only unquoted delimiters. */
   private async bindHereDocs(u: Unit, bodies: readonly string[], heredocAt: number, env: Map<string, string>, code: number): Promise<number> {
     for (const cmd of u.pipe) {
       for (const redir of cmd.redir) {

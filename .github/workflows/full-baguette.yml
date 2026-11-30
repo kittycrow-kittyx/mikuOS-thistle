@@ -6,15 +6,9 @@ permissions:
   contents: read
 jobs:
   transpile:
-    name: Complete boot graph (Bake ${{ matrix.bake }})
+    name: Complete boot graph (Baguette v1.0.2, Bake v1.0.3)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - bake: v1.0.3
-            revision: 9e323d67b08cdcf75cc82f6364c650a75a52ae0d
     steps:
       - name: Checkout exact OS and kernel
         uses: actions/checkout@v5
@@ -29,15 +23,11 @@ jobs:
           ref: 2f0dd3864c9121a6720ab1a476814778d3e106e8
           path: baguette
           submodules: recursive
-      - name: Select experimental Bake dependency
-        working-directory: baguette/bake
-        env:
-          BAKE_REV: ${{ matrix.revision }}
+      - name: Verify the released compiler dependency pins
+        working-directory: baguette
         run: |
-          git fetch origin "$BAKE_REV"
-          git checkout --detach "$BAKE_REV"
-          git submodule update --init --recursive
-          test "$(git rev-parse HEAD)" = "$BAKE_REV"
+          test "$(git rev-parse HEAD)" = 2f0dd3864c9121a6720ab1a476814778d3e106e8
+          test "$(git -C bake rev-parse HEAD)" = 9e323d67b08cdcf75cc82f6364c650a75a52ae0d
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -70,7 +60,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: full-baguette-${{ matrix.bake }}
+          name: full-baguette-v1.0.2-bake-v1.0.3
           path: |
             mikuos/build/baguette
             mikuos/build/baguette-bake
