@@ -1,0 +1,79 @@
+name: Full mikuOS Baguette experiment
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transpile:
+    name: Complete boot graph (Bake ${{ matrix.bake }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bake: stock
+            revision: 30f7c767584737bf001d2f99b7d303b809bb4f0f
+          - bake: verified-lowering
+            revision: ce02403e8f3e506d0339449b5886dad4f0549f60
+    steps:
+      - name: Checkout exact OS and kernel
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: mikuos
+          submodules: recursive
+      - name: Checkout exact Baguette
+        uses: actions/checkout@v5
+        with:
+          repository: kittycrow-kittyx/baguette
+          ref: 865fd1fe0890b51950308745b64c8cc5053e7625
+          path: baguette
+          submodules: recursive
+      - name: Select experimental Bake dependency
+        working-directory: baguette/bake
+        env:
+          BAKE_REV: ${{ matrix.revision }}
+        run: |
+          git fetch origin "$BAKE_REV"
+          git checkout --detach "$BAKE_REV"
+          git submodule update --init --recursive
+          test "$(git rev-parse HEAD)" = "$BAKE_REV"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install locked dependencies
+        run: |
+          bun install --cwd mikuos --frozen-lockfile --ignore-scripts
+          bun install --cwd baguette --frozen-lockfile --ignore-scripts
+          bun install --cwd baguette/bake --frozen-lockfile --ignore-scripts
+      - name: Verify canonical source and record provenance
+        working-directory: mikuos
+        run: |
+          bash scripts/ci/verify-thistle-pin.sh
+          mkdir -p build/baguette
+          {
+            git rev-parse HEAD
+            git -C thistle rev-parse HEAD
+            git -C thistle/thistle-asm rev-parse HEAD
+            git -C ../baguette rev-parse HEAD
+            git -C ../baguette/bake rev-parse HEAD
+          } | tee build/baguette/provenance.txt
+      - name: Transpile full boot graph and emit WASM and WAT
+        working-directory: mikuos
+        env:
+          BAKE_ENGINE: host
+        shell: bash
+        run: |
+          set -o pipefail
+          bun ../baguette/src/compiler.ts --config baguette.full.config.json --emit-modular-wat 2>&1 | tee build/baguette/compiler.log
+      - name: Upload compiler diagnostics and output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: full-baguette-${{ matrix.bake }}
+          path: |
+            mikuos/build/baguette
+            mikuos/build/baguette-bake
+          if-no-files-found: warn

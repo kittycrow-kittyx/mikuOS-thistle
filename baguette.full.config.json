@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "name": "mikuOS full boot graph experiment",
+  "project": "tsconfig.bake.json",
+  "entries": [
+    "src/main/boot.ts"
+  ],
+  "generatedDir": "build/baguette/generated",
+  "outDir": "build/baguette/compiled",
+  "moduleBaseName": "mikuos",
+  "intrinsicModules": [],
+  "typeAliases": {
+    "I8": "i8",
+    "U8": "u8",
+    "I16": "i16",
+    "U16": "u16",
+    "I32": "i32",
+    "U32": "u32",
+    "I64": "i64",
+    "U64": "u64",
+    "F32": "f32",
+    "F64": "f64",
+    "Ptr": "u32",
+    "ThistleMemory": "usize"
+  },
+  "abiTypes": {
+    "I8": "number",
+    "U8": "number",
+    "I16": "number",
+    "U16": "number",
+    "I32": "number",
+    "U32": "number",
+    "I64": "bigint",
+    "U64": "bigint",
+    "F32": "number",
+    "F64": "number",
+    "Ptr": "number",
+    "ThistleMemory": "number"
+  },
+  "abi": {
+    "exports": [
+      "boot"
+    ]
+  },
+  "memory": {
+    "initialPages": 8192,
+    "maximumPages": 32768,
+    "import": true,
+    "export": false
+  },
+  "runtime": "incremental",
+  "variants": [
+    {
+      "name": "mikuos",
+      "threaded": false
+    }
+  ],
+  "allowedHostImports": [
+    {
+      "module": "env",
+      "name": "memory",
+      "kind": "memory"
+    }
+  ],
+  "materialiseInferredTypes": true,
+  "asyncLowering": "state-machine"
+}
