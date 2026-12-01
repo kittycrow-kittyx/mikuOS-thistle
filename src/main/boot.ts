@@ -3,7 +3,7 @@
 import type { WasmGuestRunner } from "../../thistle/src/wasm/guest-runner.js";
 import { ensure } from "../../thistle/src/core/err.js";
 import type { KernelOptions } from "../../thistle/src/core/host-options.js";
-import { withValue } from "../../thistle/src/core/err.js";
+import { withValue, recover, recoverAsync } from "../../thistle/src/core/err.js";
 import { Kern } from "../../thistle/src/core/kernel.js";
 import { Sys } from "../../thistle/src/core/sys.js";
 import { Tty } from "../../thistle/src/io/tty.js";
@@ -74,13 +74,10 @@ export class Os {
   async hello(): Promise<void> {
     await this.ready;
     if (!this.sh.prefs.showWelcome) return;
-    try {
+    await recoverAsync(async () => {
       const motd = this.s.read("/etc/motd");
       await this.host.put(motd, "sys");
-    }
-    // This documented best-effort fallback intentionally continues after the optional operation fails.
-    //@cg-expect-warning
-    catch { /* A deleted motd should not brick the login. */ }
+    }, () => undefined);
   }
 
   async run(
@@ -114,7 +111,7 @@ export class Os {
   load(name: string, b: Uint8Array, mode = 0o755): string {
     const safe = name.replace(/[^A-Za-z0-9._+-]/g, "_") || "guest.thx";
     const p = norm(`/tmp/${safe}`);
-    try { this.s.writeb(p, b); } catch { this.s.mkfile(p, b, mode); }
+    recover(this.k.operations, () => this.s.writeb(p, b), () => this.s.mkfile(p, b, mode));
     this.s.chmod(p, mode);
     return p;
   }

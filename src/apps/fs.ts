@@ -1,4 +1,4 @@
-import { fallbackValue, lastOr, popOr, indexOr } from "../../thistle/src/core/err.js";
+import { fallbackValue, lastOr, popOr, indexOr, recover } from "../../thistle/src/core/err.js";
 import { firstArgument, takeArgument } from "../core/arguments.js";
 import { ensure, withValue, indexedValue, requireValue, bad, KErr } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
@@ -169,14 +169,8 @@ export class Rm extends App {
         remove(p);
         return;
       }
-      try {
-        remove(p);
-      }
-      // rm -f intentionally ignores errors at each recursion level and continues with siblings.
-      //@cg-expect-warning
-      catch {
-        // Keep traversing sibling paths after a failed forced removal.
-      }
+      // Forced removal continues with siblings after a failed path.
+      s.k.operations.attempt(() => remove(p));
     };
     for (const p of ps) go(p);
     return 0;
@@ -208,7 +202,11 @@ break; }
 default: {  s.writeb(b0, s.readb(a0)); s.chmod(b0, st.mode);  }
 }
     };
-    for (const x of q) { let to = dst; try { if (s.stat(dst).kind === "dir") to = join(norm(dst, s.cwd), base(x)); } catch { if (many) throw new KErr("ENOENT", dst); } go(x, to); }
+    for (const x of q) {
+      const to = recover(s.k.operations, () => s.stat(dst).kind === "dir" ? join(norm(dst, s.cwd), base(x)) : dst,
+        () => many ? bad("ENOENT", dst) : dst);
+      go(x, to);
+    }
     return 0;
   }
 }
@@ -218,9 +216,10 @@ export class Mv extends App {
   override async run(s: Sys, a: string[]): Promise<number> {
     if (a.length < 2) bad("EINVAL", "mv: source and destination required");
     const dst = requireValue(popOr(a, () => null), "src/apps/fs.ts:150");
-    // This documented best-effort fallback intentionally continues after the optional operation fails.
-    //@cg-expect-warning
-    for (const p of a) { let q = dst; try { if (s.stat(dst).kind === "dir") q = join(norm(dst, s.cwd), base(p)); } catch { /* plain rename */ } s.mv(p, q); }
+    for (const p of a) {
+      const target = recover(s.k.operations, () => s.stat(dst).kind === "dir" ? join(norm(dst, s.cwd), base(p)) : dst, () => dst);
+      s.mv(p, target);
+    }
     return 0;
   }
 }

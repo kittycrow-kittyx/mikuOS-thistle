@@ -1,4 +1,4 @@
-import { indexOr } from "../../thistle/src/core/err.js";
+import { indexOr, recover } from "../../thistle/src/core/err.js";
 import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
@@ -30,15 +30,15 @@ const num = (s: string, name: string): number => {
   return n;
 };
 
-const fname = (raw: string): string => {
+const fname = (s: Sys, raw: string): string => {
   const u = new URL(raw);
   const trimmed = u.pathname.replace(/\/+$/, "");
   const p = trimmed.slice(trimmed.lastIndexOf("/") + 1) || "index.html";
-  try { return decodeURIComponent(p) || "index.html"; } catch { return p; }
+  return recover(s.k.operations, () => decodeURIComponent(p) || "index.html", () => p);
 };
 
 const exists = (s: Sys, p: string): boolean => {
-  try { s.stat(p); return true; } catch { return false; }
+  return s.k.operations.attempt(() => s.stat(p)).ok;
 };
 
 async function download(s: Sys, o: WOpt, url: string, path: string): Promise<number> {
@@ -80,7 +80,7 @@ export class Wget extends App {
     if (o.out !== null && o.urls.length > 1) bad("EINVAL", "wget: -O accepts one URL");
     let code = 0;
     for (const url of o.urls) {
-      const path = o.out ?? fname(url);
+      const path = o.out ?? fname(s, url);
       if (!o.spider && path !== "-" && o.nc && exists(s, path)) { await s.err(`${path}: EEXIST: file exists\n`); code = 1; continue; }
       const result = await download(s, o, url, path).catch(<T>(caughtValue: T) => downloadFailure(s, caughtValue));
       if (result !== 0) code = result;

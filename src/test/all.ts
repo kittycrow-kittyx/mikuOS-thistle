@@ -182,6 +182,24 @@ test("here-document expansion returns syntax and arithmetic failures to the shel
   assert.equal(next.out, "recovered\n");
 });
 
+test("command probes retain missing-path behaviour and successful sibling operations", async () => {
+  const r = await Rig.create();
+  const located = await r.run("which missing-probe-command echo");
+  assert.equal(located.code, 1);
+  assert.equal(located.out, "/bin/echo\n");
+  assert.equal((await r.run("test -e /tmp/nonexistent-probe")).code, 1);
+  assert.equal((await r.run("test -d /tmp")).code, 0);
+  assert.equal((await r.run("test -f /tmp")).code, 1);
+  assert.equal((await r.run("test -r /etc/passwd")).code, 0);
+  assert.equal((await r.run("printf probe > /tmp/probe-source; cp /tmp/probe-source /tmp/probe-copy; mv /tmp/probe-copy /tmp/probe-moved")).code, 0);
+  assert.equal(r.os.s.read("/tmp/probe-moved"), "probe");
+  assert.equal((await r.run("rm -f /tmp/nonexistent-probe /tmp/probe-moved")).code, 0);
+  assert.deepEqual(r.os.sh.complete("/tmp/nonexistent-probe/file").list, []);
+  const missing = await r.run("command missing-probe-command");
+  assert.equal(missing.code, 127);
+  assert.ok(missing.err.includes("not found"));
+});
+
 test("preference validation reports input errors without mutating existing settings", () => {
   const initial = defaultPrefs();
   initial.historySize = 17;

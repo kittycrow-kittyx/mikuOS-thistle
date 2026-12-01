@@ -1,4 +1,4 @@
-import { bad, KErr } from "../../thistle/src/core/err.js";
+import { bad, KErr, recover } from "../../thistle/src/core/err.js";
 import type { Kern } from "../../thistle/src/core/kernel.js";
 import { rootEntryKind, rootPathKind, resetLiveDirectory } from "./root-files.js";
 import { dec, enc } from "../../thistle/src/io/stream.js";
@@ -32,8 +32,8 @@ const replaceStockFile = (k: Kern, path: string, oldText: string, newText: strin
 
 const addStockLink = (k: Kern, target: string, path: string): void => {
   if (rootPathKind(k, path) !== null) return;
-  try { k.fs.stat(target, k.fs.authority); }
-  catch { return; }
+  const found = k.operations.attempt(() => k.fs.stat(target, k.fs.authority));
+  if (!found.ok) return;
   k.fs.symlink(target, path, k.fs.authority);
 };
 
@@ -130,13 +130,11 @@ const bootManifest = (k: Kern): string => {
 
 export const identity = (k: Kern, overwrite = true): void => {
   const f = (p: string, x: string, mode = 0o644): void => {
-    try {
+    recover(k.operations, () => {
       if (!overwrite && k.fs.stat(p, k.fs.authority).kind === "file") return;
       k.fs.write(p, x, k.fs.authority, false, mode);
       k.fs.chmod(p, mode, k.fs.authority);
-    } catch {
-      k.fs.mkfile(p, x, k.fs.authority, mode);
-    }
+    }, () => { k.fs.mkfile(p, x, k.fs.authority, mode); });
   };
   const config = k.config;
   f("/etc/hostname", `${config.hostName}\n`);

@@ -399,14 +399,12 @@ export class LineEditor {
       : this.continuation + current;
     this.continuation = "";
 
-    let requests: ReturnType<Shell["heredocs"]>;
-    try {
-      requests = this.host.shell.heredocs(source);
-    } catch {
+    const result = this.host.shell.s.k.operations.attempt(() => this.host.shell.heredocs(source));
+    if (!result.ok) {
       this.host.execute(source, []);
       return;
     }
-
+    const requests = result.value;
     if (requests.length) {
       this.heredoc = { src: source, requests, bodies: [], lines: [], index: 0 };
       this.render();

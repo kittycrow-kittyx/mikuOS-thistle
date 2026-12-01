@@ -1,7 +1,7 @@
 // This module composes kernel, toolchain or integration-test boundaries and intentionally imports their contracts.
 //@cg-expect-warning
 import { firstArgument, takeArgument } from "../core/arguments.js";
-import { ensure, withValue, indexedValue, requireValue, bad } from "../../thistle/src/core/err.js";
+import { ensure, withValue, indexedValue, requireValue, bad, recover } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { norm } from "../../thistle/src/fs/vfs.js";
@@ -72,9 +72,10 @@ default: { i++; }
     const file = indexedValue(a, 0, "-"), src = file === "-" ? await s.input() : s.read(file);
     const load = (name: string, from: string) => {
       const q = name.startsWith("/") ? [name] : [norm(`${dir(from)}/${name}`, s.cwd), ...inc.map(x => norm(`${x}/${name}`, s.cwd)), norm(`/usr/include/${name}`)];
-      // This documented best-effort fallback intentionally continues after the optional operation fails.
-      //@cg-expect-warning
-      for (const p of q) try { return { src: s.read(p), file: p }; } catch { /* Search paths are meant to miss. */ }
+      for (const p of q) {
+        const source = recover<string | null>(s.k.operations, () => s.read(p), () => null);
+        if (source !== null) return { src: source, file: p };
+      }
       throw new Error(`include not found: ${name}`);
     };
     const z = new Asm(s.k.operations, load, { debug, defs, arch }).run(src, file === "-" ? "<stdin>" : norm(file, s.cwd));

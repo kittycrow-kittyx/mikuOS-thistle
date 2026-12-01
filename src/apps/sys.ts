@@ -4,7 +4,7 @@ import { withValue } from "../../thistle/src/core/err.js";
 import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
-import { bad } from "../../thistle/src/core/err.js";
+import { bad, recover, recoverAsync } from "../../thistle/src/core/err.js";
 import { dec } from "../../thistle/src/io/stream.js";
 import { size } from "./util.js";
 import { Shell } from "../sh/shell.js";
@@ -128,7 +128,14 @@ export class Clear extends App {
 
 export class Which extends App {
   constructor() { super("which", "Locate commands in PATH.", "which command ..."); }
-  override async run(s: Sys, a: string[]): Promise<number> { let n = 0; for (const x of a) { try { await s.out(s.which(x) + "\n"); } catch { n = 1; } } return n; }
+  override async run(s: Sys, a: string[]): Promise<number> {
+    let n = 0;
+    for (const x of a) {
+      const status = await recoverAsync(async () => { await s.out(s.which(x) + "\n"); return 0; }, () => 1);
+      if (status !== 0) n = status;
+    }
+    return n;
+  }
 }
 
 export class Help extends App {
@@ -252,9 +259,12 @@ const truth = (s: Sys, a: string[]): boolean => {
   const [first, second, third] = argumentPrefix(a);
   if (first === "!") return !truth(s, a.slice(1));
   if (a.length === 1) return !!first;
-  if (first === "-e") { try { s.stat(requireValue(second, "src/apps/sys.ts:249")); return true; } catch { return false; } }
-  if (first === "-f" || first === "-d") { try { return s.stat(requireValue(second, "src/apps/sys.ts:250")).kind === (first === "-f" ? "file" : "dir"); } catch { return false; } }
-  if (first === "-r" || first === "-w" || first === "-x") { try { const m = s.stat(requireValue(second, "src/apps/sys.ts:251")).mode; return !!(m & (first === "-r" ? 0o444 : first === "-w" ? 0o222 : 0o111)); } catch { return false; } }
+  if (first === "-e") return recover(s.k.operations, () => { s.stat(requireValue(second, "src/apps/sys.ts:249")); return true; }, () => false);
+  if (first === "-f" || first === "-d") return recover(s.k.operations, () => s.stat(requireValue(second, "src/apps/sys.ts:250")).kind === (first === "-f" ? "file" : "dir"), () => false);
+  if (first === "-r" || first === "-w" || first === "-x") return recover(s.k.operations, () => {
+    const m = s.stat(requireValue(second, "src/apps/sys.ts:251")).mode;
+    return !!(m & (first === "-r" ? 0o444 : first === "-w" ? 0o222 : 0o111));
+  }, () => false);
   if (a.length === 2 && (first === "-n" || first === "-z")) return first === "-n" ? !!second : !second;
   if (["=", "==", "!="].includes(second ?? "")) return second === "!=" ? first !== third : first === third;
   if (["-eq", "-ne", "-lt", "-le", "-gt", "-ge"].includes(second ?? "")) { const x = Number(first), y = Number(third); return second === "-eq" ? x === y : second === "-ne" ? x !== y : second === "-lt" ? x < y : second === "-le" ? x <= y : second === "-gt" ? x > y : x >= y; }

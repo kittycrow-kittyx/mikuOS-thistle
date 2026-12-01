@@ -1,4 +1,4 @@
-import { fallbackValue, indexOr, mapOr } from "../../thistle/src/core/err.js";
+import { fallbackValue, indexOr, mapOr, recover, recoverAsync } from "../../thistle/src/core/err.js";
 import { Stream } from "../../thistle/src/io/stream.js";
 import { argumentPrefix, firstArgument } from "../core/arguments.js";
 import { ensure, withValue, indexedValue, requireValue, KErr, bad, msg, mappedValue } from "../../thistle/src/core/err.js";
@@ -100,7 +100,9 @@ export class Shell {
 
   private home(): string { return mappedValue(this.s.p.env, "HOME", "/root"); }
   private historyFile(home=this.home()): string { return `${home.replace(/\/$/,"")}/.thsh_history`; }
-  private maybeRead(path:string):string|null{try{return this.s.read(path);}catch{return null;}}
+  private maybeRead(path: string): string | null {
+    return recover<string | null>(this.s.k.operations, () => this.s.read(path), () => null);
+  }
   ensureUserState(force=false):void{
     const home=this.home(); if(!force&&this.loadedHome===home)return; this.loadedHome=home; this.reloadPreferences();
     const raw=this.maybeRead(this.historyFile(home)); this.hist.splice(0,this.hist.length,...(raw===null?[]:decodeHistory(raw)));
@@ -643,10 +645,12 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
         await this.s.out(mode === "path" ? `${target}\n` : `${target} is a shell built-in\n`);
         continue;
       }
-      try {
+      const found = await recoverAsync(async () => {
         const path = this.s.which(target);
         await this.s.out(mode === "path" ? `${path}\n` : `${target} is ${path}\n`);
-      } catch { failed = true; }
+        return true;
+      }, () => false);
+      if (!found) failed = true;
     }
     return failed ? 1 : 0;
   }
@@ -655,8 +659,8 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     const target = firstArgument(names), args = names.slice(1);
     if (target === null) return 0;
     if (built.has(target)) return this.bi(target, args);
-    try { this.s.which(target); }
-    catch {
+    const path = recover<string | null>(this.s.k.operations, () => this.s.which(target), () => null);
+    if (path === null) {
       await this.s.err(`command: ${target}: not found\n`);
       return 127;
     }
@@ -751,9 +755,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   }
 
   interrupt(): void {
-    // This documented best-effort fallback intentionally continues after the optional operation fails.
-    //@cg-expect-warning
-    if (this.fg) { try { this.s.kill(-this.fg, 2); } catch { /* it may have won the race */ } }
+    if (this.fg) this.s.k.operations.attempt(() => this.s.kill(-this.fg, 2));
   }
 
   private pathCommands(prefix: string): string[] {
@@ -762,18 +764,12 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     const names = new Set<string>();
 
     for (const directory of directories) {
-      let entries: ReturnType<Sys["list"]>;
-      try { entries = this.s.list(directory || "."); }
-      catch { continue; }
+      const entries = recover(this.s.k.operations, () => this.s.list(directory || "."), () => []);
 
       for (const [name, node] of entries) {
         if (!name.startsWith(prefix) || (node.mode & 0o111) === 0) continue;
-        try {
-          this.s.which(name);
-          names.add(name);
-        // This documented best-effort fallback intentionally continues after the optional operation fails.
-        //@cg-expect-warning
-        } catch { /* Only suggest commands executable by this account. */ }
+        const path = recover<string | null>(this.s.k.operations, () => this.s.which(name), () => null);
+        (path !== null) && names.add(name);
       }
     }
     return [...names];
@@ -789,8 +785,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       const i = x.lastIndexOf("/");
       const d = x.slice(0, i) || "/";
       const b = x.slice(i + 1);
-      try { list = this.s.list(d).map(([n, v]) => `${x.slice(0, i + 1)}${n}${v.kind === "dir" ? "/" : ""}`).filter(n => n.startsWith(x.slice(0, i + 1) + b)); }
-      catch { list = []; }
+      list = recover(this.s.k.operations, () => this.s.list(d).map(([n, v]) => `${x.slice(0, i + 1)}${n}${v.kind === "dir" ? "/" : ""}`).filter(n => n.startsWith(x.slice(0, i + 1) + b)), () => []);
     } else list = [...new Set([...this.s.apps().map(a => a.name), ...built,
       ...this.aliases.keys(), ...this.pathCommands(x)])].filter(n => n.startsWith(x)).sort();
     if (list.length === 1) return { line: pre + (indexedValue(list, 0)) + (requireValue(indexedValue(list, 0), "src/sh/shell.ts:714").endsWith("/") ? "" : " "), list };
