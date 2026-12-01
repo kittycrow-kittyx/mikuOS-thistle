@@ -24,6 +24,8 @@ jobs:
         run: bash scripts/ci/verify-thistle-pin.sh
       - name: Mount actual distribution root using native ABI
         run: bun run test:native-root
+      - name: Run the actual which launcher against native VFS
+        run: bun src/test/native-integration.ts --which
       - name: Execute installed GNU dd through native ABI
         if: ${{ success() || failure() }}
         run: bun run test:native-executable

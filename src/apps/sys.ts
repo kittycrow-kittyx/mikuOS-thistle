@@ -7,6 +7,7 @@ import type { Sys } from "../../thistle/src/core/sys.js";
 import { bad, recover, recoverAsync } from "../../thistle/src/core/err.js";
 import { dec } from "../../thistle/src/io/stream.js";
 import { size } from "./util.js";
+import { whichCommand } from "./which.js";
 import { Shell } from "../sh/shell.js";
 import { LineEditor } from "../sh/editor.js";
 import type { Tty } from "../../thistle/src/io/tty.js";
@@ -134,12 +135,7 @@ async function writeWhich(s: Sys, name: string): Promise<number> {
 export class Which extends App {
   constructor() { super("which", "Locate commands in PATH.", "which command ..."); }
   override async run(s: Sys, a: string[]): Promise<number> {
-    let n = 0;
-    for (const x of a) {
-      const status = await recoverAsync(() => writeWhich(s, x), () => 1);
-      if (status !== 0) n = status;
-    }
-    return n;
+    return whichCommand(a, name => recoverAsync(() => writeWhich(s, name), () => 1));
   }
 }
 

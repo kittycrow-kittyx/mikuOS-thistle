@@ -20,6 +20,7 @@ The [architecture](architecture.md) describes the runtime and kernel boundary. S
 - [apps/net](modules/apps/net.md)
 - [apps/proc](modules/apps/proc.md)
 - [apps/sys](modules/apps/sys.md)
+- [apps/which](modules/apps/which.md)
 - [apps/text](modules/apps/text.md)
 - [boot/loader](modules/boot/loader.md)
 - [boot/standalone](modules/boot/standalone.md)

@@ -1,11 +1,13 @@
 import { NativeRoot, nativeStatus } from "./native-root.js";
+import { whichCommand } from "../apps/which.js";
 import {
   THISTLE_STARTUP_MAGIC, THISTLE_START_OK, THISTLE_THX_OK,
   THISTLE_BATCH_BUDGET, THISTLE_BATCH_EXITED, THISTLE_BATCH_HOST, THISTLE_BATCH_SYSCALL,
   THISTLE_HOST_READ, THISTLE_HOST_WRITE, THISTLE_GUEST_PAGE_SIZE, THISTLE_SEGMENT_READ,
+  THISTLE_PROCESS_RUNNING,
 } from "../../thistle/src/native/abi.js";
 import {
-  thistleAccessInode, thistleProcessPrepareImage, thistleProcessRunImage,
+  thistleAccessInode, thistleProcessPrepareImage, thistleProcessRunImage, thistleProcessSetHostState, thistleProcessFinish,
   thistleEnableHostStdin, thistleRunRv64Batch, thistleHartGetX, thistleHartPc, thistleHartExitCode,
   thistleHostOperation, thistleHostDescriptor, thistleHostAddress, thistleHostLength,
   thistleResumeHost, thistleResumeHostRead, thistleGuestAccess, thistleGuestPage,
@@ -53,12 +55,32 @@ export class NativeSession {
     const m = this.root.memory;
     nativeStatus(thistleAccessInode(m, this.hart, this.root.resolve(path, this.hart), 1), 1, "execute " + path);
     const bytes = this.root.read(path, this.hart);
+    const marker = new TextDecoder().decode(bytes.subarray(0, 128)).match(/^#!thistle:([^\n]+)\n/);
+    if (marker !== null) return this.runBuiltin(marker[1] ?? "", args);
     nativeStatus(thistleProcessPrepareImage(m, this.hart), 0, "prepare executable");
     this.root.withBytes(bytes, at => nativeStatus(thistleLoadThx(m, this.hart, at, bytes.length), THISTLE_THX_OK, "load " + path));
     const startup = startupBlock([path, ...args], ["PATH=/bin:/usr/bin:/sbin:/usr/sbin", "HOME=/root", "USER=root", "SHELL=/bin/thsh", "TERM=xterm", "PWD=/root", "HOSTNAME=mikuos", "PS1=root@mikuos:\\w# "]);
     this.root.withBytes(startup, at => nativeStatus(thistleBuildInitialStack(m, this.hart, at, startup.length, 8 * 1024 * 1024), THISTLE_START_OK, "build initial stack"));
     nativeStatus(thistleProcessRunImage(m, this.hart), 0, "publish executable");
     return this.execute(path);
+  }
+
+  /** Execute migrated TypeScript userland against the native process record.
+   * Unmigrated launchers fail explicitly and never call the hosted kernel. */
+  private async runBuiltin(name: string, args: readonly string[]): Promise<number> {
+    if (name !== "which") throw new Error("Native userland launcher not migrated: " + name);
+    const m = this.root.memory;
+    nativeStatus(thistleProcessSetHostState(m, this.hart, 2, THISTLE_PROCESS_RUNNING), 0, "enter userland");
+    const status = await whichCommand(args, command => this.writeWhich(command));
+    nativeStatus(thistleProcessFinish(m, this.hart, 2, status), 0, "finish userland");
+    return status;
+  }
+
+  private async writeWhich(name: string): Promise<number> {
+    const path = this.root.lookup(name, "/bin:/usr/bin:/sbin:/usr/sbin", this.hart);
+    if (path === null) return 1;
+    await this.console.write(1, new TextEncoder().encode(path + "\n"));
+    return 0;
   }
 
   private async execute(path: string): Promise<number> {

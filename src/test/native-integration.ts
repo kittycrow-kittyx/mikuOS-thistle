@@ -22,6 +22,18 @@ assert.equal(root.resolve("/bin/dd"), dd.id);
 assert.equal(thistleAccessInode(m, 0, dd.id, 1), 1);
 assert.deepEqual(root.read("/bin/dd"), dd.data);
 console.log("Native root mounted: " + entries.length + " entries; /bin/dd bytes and execute permission verified");
+if (process.argv.includes("--which")) {
+  const chunks: Uint8Array[] = [];
+  const session = new NativeSession(root, {
+    async readByte(): Promise<number> { return -1; },
+    async write(_descriptor: number, bytes: Uint8Array): Promise<void> { chunks.push(bytes); },
+  });
+  assert.equal(await session.run("/bin/which", ["dd", "bash", "no-such-native-command"]), 1);
+  const output = new TextDecoder().decode(Buffer.concat(chunks));
+  assert.equal(output, "/bin/dd\n/bin/bash\n");
+  console.log(output);
+  console.log("Actual installed which command ran against native VFS with missing-command status");
+}
 if (process.argv.includes("--execute")) {
   const chunks: Uint8Array[] = [];
   const session = new NativeSession(root, {

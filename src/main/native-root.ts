@@ -1,14 +1,15 @@
 import { THISTLE_KERNEL_MEMORY_BYTES } from "../../thistle/src/core/kernel-memory.js";
-import { THISTLE_VFS_INODE_CAPACITY, THISTLE_VFS_DENTRY_CAPACITY, THISTLE_VFS_MAX_DATA_CAPACITY } from "../../thistle/src/native/abi.js";
-import { directMemory } from "../../thistle/src/native/memory.js";
+import { THISTLE_VFS_INODE_CAPACITY, THISTLE_VFS_DENTRY_CAPACITY, THISTLE_VFS_MAX_DATA_CAPACITY, P_CWD_INODE, THISTLE_VFS_KIND_FILE } from "../../thistle/src/native/abi.js";
+import { directMemory, loadU32 } from "../../thistle/src/native/memory.js";
 import type { ThistleMemory } from "../../thistle/src/native/memory.js";
 import {
   thistleKernelInitWithVfs, thistleHartInit, thistleProcessInit, thistleProcessPark,
   thistleImageReserve, thistleImageRelease, thistleResolvePath, thistleAccessInode,
   thistleVfsWrite, thistleVfsChmod, thistleVfsUtime,
 } from "../../thistle/src/native/kernel.js";
-import { thistleLoadVfs, thistleVfsRoot, thistleVfsFileSize, thistleVfsReadData } from "../../thistle/src/native/vfs.js";
+import { thistleLoadVfs, thistleVfsRoot, thistleVfsFileSize, thistleVfsReadData, thistleVfsKind, thistleVfsCwdPath } from "../../thistle/src/native/vfs.js";
 import { processForHart, INVALID_POINTER } from "../../thistle/src/native/state.js";
+import { absolutePath } from "../../thistle/src/fs/paths.js";
 
 export interface NativeRootFile {
   id: number;
@@ -73,11 +74,42 @@ export class NativeRoot {
     });
   }
 
-  resolve(path: string, hart = 0): number {
+  private resolveStatus(path: string, hart: number): number {
     const bytes = new TextEncoder().encode(path);
-    const inode = this.withBytes(bytes, at => thistleResolvePath(this.memory, hart, thistleVfsRoot(this.memory), at, bytes.length, true));
+    if (bytes.length === 0) return -2;
+    const record = processForHart(this.memory, hart);
+    if (record === INVALID_POINTER) return -3;
+    const cwd = loadU32(this.memory, record + P_CWD_INODE);
+    return this.withBytes(bytes, at => thistleResolvePath(this.memory, hart, cwd, at, bytes.length, true));
+  }
+
+  resolve(path: string, hart = 0): number {
+    const inode = this.resolveStatus(path, hart);
     if (inode <= 0) throw new Error(path + ": native path resolution " + inode);
     return inode;
+  }
+
+  cwd(hart: number): string {
+    const record = processForHart(this.memory, hart);
+    if (record === INVALID_POINTER) throw new Error("Missing native process");
+    return this.withLease(4096, at => {
+      const length = thistleVfsCwdPath(this.memory, record, at, 4096);
+      if (length <= 0) throw new Error("Native cwd status " + length);
+      return new TextDecoder().decode(this.memory.bytes.subarray(at, at + length - 1));
+    });
+  }
+
+  /** Search guest PATH with native resolution and execute-permission checks. */
+  lookup(name: string, path: string, hart: number): string | null {
+    const explicit = name.includes("/");
+    const candidates = explicit ? [name] : path.split(":").map(directory => directory.replace(/\\/$/, "") + "/" + name);
+    for (const candidate of candidates) {
+      const inode = this.resolveStatus(candidate, hart);
+      if (inode <= 0) continue;
+      if (!explicit && thistleVfsKind(this.memory, inode) !== THISTLE_VFS_KIND_FILE) continue;
+      if (thistleAccessInode(this.memory, hart, inode, 1) === 1) return absolutePath(candidate, this.cwd(hart));
+    }
+    return null;
   }
 
   read(path: string, hart = 0): Uint8Array {
