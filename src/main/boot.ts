@@ -74,12 +74,13 @@ export class Os {
   async hello(): Promise<void> {
     await this.ready;
     if (!this.sh.prefs.showWelcome) return;
-    await recoverAsync(() => this.writeWelcome(), () => undefined);
+    await recoverAsync(() => this.writeWelcome(), () => false);
   }
 
-  private async writeWelcome(): Promise<void> {
+  private async writeWelcome(): Promise<boolean> {
     const motd = this.s.read("/etc/motd");
     await this.host.put(motd, "sys");
+    return true;
   }
 
   async run(

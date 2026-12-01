@@ -236,31 +236,9 @@ export class Shell {
       const requests = this.heredocs(command);
 
       for (const request of requests) {
-        const body: string[] = [];
-        let terminated = false;
-
-        while (++lineAt < lines.length) {
-          const original = requireValue(indexedValue(lines, lineAt), "src/sh/shell.ts:244");
-          const line = request.stripTabs
-            ? original.replace(/^\t+/, "")
-            : original;
-
-          if (line === request.delimiter) {
-            terminated = true;
-            break;
-          }
-
-          body.push(`${line}\n`);
-        }
-
-        if (!terminated) {
-          bad(
-            "EINVAL",
-            `${request.delimiter}: unterminated here-document`,
-          );
-        }
-
-        bodies.push(body.join(""));
+        const collected = collectHereDoc(lines, lineAt, request);
+        lineAt = collected.last;
+        bodies.push(collected.body);
       }
     }
 
@@ -802,6 +780,18 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   }
 
   private quote(s: string): string { return /^[A-Za-z0-9_./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`; }
+}
+
+/** Consume the body up to its exact delimiter, preserving newlines and optional tab stripping. */
+function collectHereDoc(lines: readonly string[], last: number, request: HereDocRequest): { last: number; body: string } {
+  const body: string[] = [];
+  for (let at = last + 1; at < lines.length; at++) {
+    const original = requireValue(indexedValue(lines, at), "here-document line");
+    const line = request.stripTabs ? original.replace(/^\t+/, "") : original;
+    if (line === request.delimiter) return { last: at, body: body.join("") };
+    body.push(line + "\n");
+  }
+  return bad("EINVAL", `${request.delimiter}: unterminated here-document`);
 }
 
 function continues(line: string): boolean {

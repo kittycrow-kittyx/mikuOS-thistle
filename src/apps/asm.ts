@@ -17,6 +17,16 @@ import { elf } from "../elf/elf.js";
 const dir = (p: string): string => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) || "/" : ".";
 const put = (s: Sys, p: string, b: Uint8Array, mode: number): void => { s.writeb(p, b); s.chmod(p, mode); };
 
+/** Search the source directory, explicit include directories and system headers in order. */
+function loadInclude(s: Sys, inc: readonly string[], name: string, from: string): { src: string; file: string } {
+  const q = name.startsWith("/") ? [name] : [norm(`${dir(from)}/${name}`, s.cwd), ...inc.map(x => norm(`${x}/${name}`, s.cwd)), norm(`/usr/include/${name}`)];
+  for (const p of q) {
+    const source = recover<string | null>(s.k.operations, () => s.read(p), () => null);
+    if (source !== null) return { src: source, file: p };
+  }
+  throw new Error(`include not found: ${name}`);
+}
+
 async function decodeBinary(s: Sys, path: string): Promise<Bin> {
   const bytes = s.readb(path);
   return codec.unpack(bytes);
@@ -39,6 +49,7 @@ abstract class ToolApp extends App {
 // Distinct commands deliberately implement the shared App contract.
 export class AsApp extends ToolApp {
   constructor() { super("as", "Assemble Thistle64 or compatibility Thistle32 source.", "as [--64|--32] [-g] [-I dir] [-D name[=value]] [-o file] [--listing file] source"); }
+  // Resolve options before reading source; assembly must use the selected architecture and include paths.
   override async run(s: Sys, av: string[]): Promise<number> {
     const a = [...av], inc: string[] = [], defs: Record<string, string> = {};
     let out = "a.to", list = "", debug = false, arch: "thistle32" | "thistle64" = "thistle64";
@@ -70,14 +81,7 @@ default: { i++; }
     }
     if (a.length > 1) bad("EINVAL", "as: one translation unit is accepted per object");
     const file = indexedValue(a, 0, "-"), src = file === "-" ? await s.input() : s.read(file);
-    const load = (name: string, from: string) => {
-      const q = name.startsWith("/") ? [name] : [norm(`${dir(from)}/${name}`, s.cwd), ...inc.map(x => norm(`${x}/${name}`, s.cwd)), norm(`/usr/include/${name}`)];
-      for (const p of q) {
-        const source = recover<string | null>(s.k.operations, () => s.read(p), () => null);
-        if (source !== null) return { src: source, file: p };
-      }
-      throw new Error(`include not found: ${name}`);
-    };
+    const load = (name: string, from: string) => loadInclude(s, inc, name, from);
     const z = new Asm(s.k.operations, load, { debug, defs, arch }).run(src, file === "-" ? "<stdin>" : norm(file, s.cwd));
     for (const w of z.warn) await s.err(`as: warning: ${w}\n`);
     const b = codec.pack(z.obj); if (out === "-") await s.out(b); else put(s, out, b, 0o644);
