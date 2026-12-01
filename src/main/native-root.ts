@@ -102,7 +102,7 @@ export class NativeRoot {
   /** Search guest PATH with native resolution and execute-permission checks. */
   lookup(name: string, path: string, hart: number): string | null {
     const explicit = name.includes("/");
-    const candidates = explicit ? [name] : path.split(":").map(directory => directory.replace(/\\/$/, "") + "/" + name);
+    const candidates = explicit ? [name] : path.split(":").map(directory => (directory.endsWith("/") ? directory : directory + "/") + name);
     for (const candidate of candidates) {
       const inode = this.resolveStatus(candidate, hart);
       if (inode <= 0) continue;
