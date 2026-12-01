@@ -8,6 +8,7 @@ import { Elf, ElfErr, isElf } from "../elf/elf.js";
 import { createHash } from "node:crypto";
 import { parseJson } from "../core/json.js";
 import { defaultPrefs, parsePrefs } from "../sh/prefs.js";
+import { globMatches } from "../sh/history.js";
 import { keySequences } from "../sh/keys.js";
 import assert from "node:assert/strict";
 import { hostModule } from "../main/host-module.js";
@@ -122,6 +123,22 @@ class MemTree implements Tree {
 
 const tests: Array<[string, () => void | Promise<void>]> = [];
 const test = (name: string, fn: () => void | Promise<void>): void => { tests.push([name, fn]); };
+test("history glob matching preserves wildcard, literal and line terminator semantics", () => {
+  const cases: Array<[string, string, boolean]> = [
+    ["", "", true], ["*", "", true], ["", "x", false],
+    ["a*b?d", "axxbcd", true], ["a*b?d", "axxbd", false],
+    ["*ab*bc", "aababxbc", true], ["a**b", "axxb", true],
+    ["[a].\\+", "[a].\\+", true], ["[a]", "a", false],
+    ["*", "a\nb", false], ["?", "\r", false],
+    ["?", "\u2028", false], ["*", "\u2029", false],
+    ["*\n*", "a\nb", true], ["a", "a\n", false],
+    ["?", "😀", false], ["??", "😀", true], ["*😀", "a😀", true],
+  ];
+  for (const [pattern, value, expected] of cases) {
+    assert.equal(globMatches(pattern, value), expected);
+  }
+});
+
 test("preference validation reports input errors without mutating existing settings", () => {
   const initial = defaultPrefs();
   initial.historySize = 17;

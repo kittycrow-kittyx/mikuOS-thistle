@@ -17,5 +17,27 @@ export const historyMatches = (entries: readonly string[], prefix: string, caseS
     return matches;
   }, out);
 };
-const esc=(x:string):string=>x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-export const globMatches=(pattern:string,value:string):boolean=>{let rx="^";for(const c of pattern)rx+=c==="*"?".*":c==="?"?".":esc(c);try{return new RegExp(rx+"$").test(value);}catch{return false;}};
+const dotMatches = (value: string): boolean =>
+  value !== "\n" && value !== "\r" && value !== "\u2028" && value !== "\u2029";
+
+/** Match literal characters and wildcards without constructing a regular expression. */
+export const globMatches = (pattern: string, value: string): boolean => {
+  let p = 0, v = 0, star = -1, retry = 0;
+  while (v < value.length) {
+    const token = pattern.charAt(p), character = value.charAt(v);
+    if (token === "*") {
+      star = p++;
+      retry = v;
+    } else if (token === character || (token === "?" && dotMatches(character))) {
+      p++;
+      v++;
+    } else if (star >= 0 && retry < value.length && dotMatches(value.charAt(retry))) {
+      p = star + 1;
+      v = ++retry;
+    } else {
+      return false;
+    }
+  }
+  while (pattern.charAt(p) === "*") p++;
+  return p === pattern.length;
+};
