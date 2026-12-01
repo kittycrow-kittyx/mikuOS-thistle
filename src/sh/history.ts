@@ -28,15 +28,16 @@ export const globMatches = (pattern: string, value: string): boolean => {
     if (token === "*") {
       star = p++;
       retry = v;
-    } else if (token === character || (token === "?" && dotMatches(character))) {
+      continue;
+    }
+    if (token === character || (token === "?" && dotMatches(character))) {
       p++;
       v++;
-    } else if (star >= 0 && retry < value.length && dotMatches(value.charAt(retry))) {
-      p = star + 1;
-      v = ++retry;
-    } else {
-      return false;
+      continue;
     }
+    if (star < 0 || retry >= value.length || !dotMatches(value.charAt(retry))) return false;
+    p = star + 1;
+    v = ++retry;
   }
   while (pattern.charAt(p) === "*") p++;
   return p === pattern.length;
