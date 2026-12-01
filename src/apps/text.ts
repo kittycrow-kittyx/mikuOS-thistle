@@ -93,9 +93,7 @@ export class Grep extends App {
     const f = (withValue((firstArgument(a)), value => value.startsWith("-"))) ? requireValue(takeArgument(a), "src/apps/text.ts:79") : "";
     const pattern = takeArgument(a);
     const pat = pattern ?? bad("EINVAL", "grep: missing pattern");
-    const rx = recover(s.k.operations, () => new RegExp(f.includes("E") ? pat : pat.replace(/[+?(){}|]/g, "\\    let rx: RegExp = /(?:)/;
-    try { rx = new RegExp(f.includes("E") ? pat : pat.replace(/[+?(){}|]/g, "\\$&"), f.includes("i") ? "i" : ""); }
-    catch { bad("EINVAL", `bad pattern: ${pat}`); }"), f.includes("i") ? "i" : ""), () => bad("EINVAL", `bad pattern: ${pat}`));
+    const rx = recover(s.k.operations, () => new RegExp(f.includes("E") ? pat : pat.replace(/[+?(){}|]/g, "\\$&"), f.includes("i") ? "i" : ""), () => bad("EINVAL", `bad pattern: ${pat}`));
     let hit = 0;
     const q = await src(s, a);
     for (const [p, x] of q) {

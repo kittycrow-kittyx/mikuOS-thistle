@@ -126,12 +126,17 @@ export class Clear extends App {
   override async run(s: Sys): Promise<number> { await s.out("\x1b[3J\x1b[2J\x1b[H"); return 0; }
 }
 
+async function writeWhich(s: Sys, name: string): Promise<number> {
+  await s.out(s.which(name) + "\n");
+  return 0;
+}
+
 export class Which extends App {
   constructor() { super("which", "Locate commands in PATH.", "which command ..."); }
   override async run(s: Sys, a: string[]): Promise<number> {
     let n = 0;
     for (const x of a) {
-      const status = await recoverAsync(async () => { await s.out(s.which(x) + "\n"); return 0; }, () => 1);
+      const status = await recoverAsync(() => writeWhich(s, x), () => 1);
       if (status !== 0) n = status;
     }
     return n;

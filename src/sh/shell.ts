@@ -645,14 +645,16 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
         await this.s.out(mode === "path" ? `${target}\n` : `${target} is a shell built-in\n`);
         continue;
       }
-      const found = await recoverAsync(async () => {
-        const path = this.s.which(target);
-        await this.s.out(mode === "path" ? `${path}\n` : `${target} is ${path}\n`);
-        return true;
-      }, () => false);
+      const found = await recoverAsync(() => this.writeCommandDescription(target, mode), () => false);
       if (!found) failed = true;
     }
     return failed ? 1 : 0;
+  }
+
+  private async writeCommandDescription(target: string, mode: "path" | "verbose"): Promise<boolean> {
+    const path = this.s.which(target);
+    await this.s.out(mode === "path" ? `${path}\n` : `${target} is ${path}\n`);
+    return true;
   }
 
   private async invokeCommand(names: readonly string[]): Promise<number> {
