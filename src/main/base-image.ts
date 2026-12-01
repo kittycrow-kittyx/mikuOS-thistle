@@ -27,9 +27,7 @@ export async function readBaseImage(root: string): Promise<TreeEnt[]> {
         entry.p === "/proc" || entry.p.startsWith("/proc/")) continue;
     if (entry.k === "f") {
       let data = (payloads.get(entry.id) ?? null);
-      // Persistence compares an inode and its current backing file within one update.
-      //@cg-expect-warning
-      if (!data) {
+      if (data === null) {
         data = new Uint8Array(await fs.readFile(path.join(root, entry.p.slice(1))));
         payloads.set(entry.id, data);
       }

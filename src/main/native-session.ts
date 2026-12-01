@@ -12,7 +12,7 @@ import {
 } from "../../thistle/src/native/kernel.js";
 import { thistleLoadThx } from "../../thistle/src/native/thx.js";
 import { thistleBuildInitialStack } from "../../thistle/src/native/start.js";
-import { INVALID_POINTER, UNMAPPED_POINTER, processForHart } from "../../thistle/src/native/state.js";
+import { processForHart } from "../../thistle/src/native/state.js";
 import { thistleVfsChdirInode } from "../../thistle/src/native/vfs.js";
 
 export interface NativeConsole {
@@ -95,7 +95,7 @@ export class NativeSession {
     let offset = 0;
     while (offset < length) {
       const at = address + BigInt(offset), page = thistleGuestPage(m, this.hart, at, false);
-      if (page === INVALID_POINTER || page === UNMAPPED_POINTER) throw new Error("Unmapped guest console page");
+      if (page > m.bytes.length - THISTLE_GUEST_PAGE_SIZE) throw new Error("Unmapped guest console page");
       const inner = Number(at % BigInt(THISTLE_GUEST_PAGE_SIZE));
       const amount = Math.min(length - offset, THISTLE_GUEST_PAGE_SIZE - inner);
       bytes.set(m.bytes.subarray(page + inner, page + inner + amount), offset);
