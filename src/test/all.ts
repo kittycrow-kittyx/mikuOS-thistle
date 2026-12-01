@@ -8,7 +8,8 @@ import { Elf, ElfErr, isElf } from "../elf/elf.js";
 import { createHash } from "node:crypto";
 import { parseJson } from "../core/json.js";
 import { defaultPrefs, parsePrefs } from "../sh/prefs.js";
-import { globMatches } from "../sh/history.js";
+import { decodeHistory, encodeHistory, globMatches } from "../sh/history.js";
+import { expandHereDoc } from "../sh/lex.js";
 import { keySequences } from "../sh/keys.js";
 import assert from "node:assert/strict";
 import { hostModule } from "../main/host-module.js";
@@ -136,6 +137,26 @@ test("history glob matching preserves wildcard, literal and line terminator sema
   ];
   for (const [pattern, value, expected] of cases) {
     assert.equal(globMatches(pattern, value), expected);
+  }
+});
+
+test("history decoder preserves legacy lines and JSON string escapes", () => {
+  const entries = ["", "echo hello", "quotes \" and slash \\", "line\nnext", "\b\f\t\r", "😀", "\ud800"];
+  assert.deepEqual(decodeHistory(encodeHistory(entries)), entries);
+  const legacy = ["42", "null", "[]", "{}", '"bad\\q"', '"bad\\u12xy"', '"unterminated', '"a" trailing', '\u00a0"x"'];
+  assert.deepEqual(decodeHistory(legacy.join("\r\n")), legacy);
+  assert.deepEqual(decodeHistory(' \t"hello"\t \r\n"\\u0041\\uD83D\\uDE00"\n\n'), ["hello", "A😀"]);
+});
+
+test("shell arithmetic validates variable text before integer conversion", async () => {
+  const cases: Array<[string, string]> = [
+    ["", "0"], ["  +42  ", "42"], ["-012", "-12"], ["0xFF", "255"],
+    ["0O17", "15"], ["0b101", "5"], ["18446744073709551617", "1"],
+    ["+0x10", "0"], ["0b2", "0"], ["1_000", "0"], ["1.5", "0"], ["foo", "0"],
+  ];
+  for (const [value, expected] of cases) {
+    const env = new Map<string, string>([["VALUE", value]]);
+    assert.equal(await expandHereDoc("$((VALUE))", env, 1, 0, 0, async () => ""), expected);
   }
 });
 

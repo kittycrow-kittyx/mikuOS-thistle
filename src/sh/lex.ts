@@ -61,11 +61,8 @@ const arithmeticNumber = (
 ): bigint => {
   const raw = (withValue((mappedValue(env, name)), value => value.trim())) || "0";
 
-  try {
-    return BigInt(raw);
-  } catch {
-    return 0n;
-  }
+  const valid = /^(?:[+-]?[0-9]+|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)$/.test(raw);
+  return valid ? BigInt(raw) : 0n;
 };
 
 /** Consume one numeric or identifier alphabet without advancing past its token. */
