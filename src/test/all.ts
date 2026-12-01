@@ -156,8 +156,30 @@ test("shell arithmetic validates variable text before integer conversion", async
   ];
   for (const [value, expected] of cases) {
     const env = new Map<string, string>([["VALUE", value]]);
-    assert.equal(await expandHereDoc("$((VALUE))", env, 1, 0, 0, async () => ""), expected);
+    assert.deepEqual(await expandHereDoc("$((VALUE))", env, 1, 0, 0, async () => ""), { value: expected, error: null });
   }
+});
+
+test("here-document expansion returns syntax and arithmetic failures to the shell", async () => {
+  const env = new Map<string, string>();
+  const substitute = async (command: string): Promise<string> => command;
+  const cases: Array<[string, string]> = [
+    ["$((1/0))", "division by zero"], ["$((1%0))", "division by zero"],
+    ["$((1+))", "expected arithmetic value"], ["$((1 2))", "unexpected arithmetic input"],
+    ["$((1@2))", 'invalid arithmetic token near "@2"'],
+    ["$((1", "unterminated arithmetic expansion"], ["$(echo", "unterminated command substitution"],
+  ];
+  for (const [source, error] of cases) {
+    assert.deepEqual(await expandHereDoc(source, env, 1, 0, 0, substitute), { value: "", error });
+  }
+  assert.deepEqual(await expandHereDoc("value=$((2+3*4)) $(hello)", env, 1, 0, 0, substitute), { value: "value=14 hello", error: null });
+  const rig = await Rig.create();
+  const failure = await rig.run("cat <<EOF\n$((1/0))\nEOF\n");
+  assert.equal(failure.code, 2);
+  assert.ok(failure.err.includes("thsh: division by zero"));
+  const next = await rig.run("echo recovered");
+  assert.equal(next.code, 0);
+  assert.equal(next.out, "recovered\n");
 });
 
 test("preference validation reports input errors without mutating existing settings", () => {

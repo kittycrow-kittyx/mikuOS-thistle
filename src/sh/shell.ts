@@ -327,7 +327,9 @@ export class Shell {
       u.bg = r.bg;
       u.src = r.src;
 
-      heredocAt = await this.bindHereDocs(u, bodies, heredocAt, env, code);
+      const bound = await this.bindHereDocs(u, bodies, heredocAt, env, code);
+      if (bound.error !== null) return this.commandFailure(bound.error);
+      heredocAt = bound.next;
 
       if (r.gate === "&&" && code !== 0) continue;
       if (r.gate === "||" && code === 0) continue;
@@ -346,34 +348,25 @@ export class Shell {
   }
 
   /** Consume bodies in lexical redirection order, even for commands skipped by conditional gates; expand only unquoted delimiters. */
-  private async bindHereDocs(u: Unit, bodies: readonly string[], heredocAt: number, env: Map<string, string>, code: number): Promise<number> {
+  private async bindHereDocs(u: Unit, bodies: readonly string[], heredocAt: number, env: Map<string, string>, code: number): Promise<{ next: number; error: string | null }> {
     for (const cmd of u.pipe) {
       for (const redir of cmd.redir) {
         if (redir.mode !== "here") continue;
 
         const body = (indexedValue(bodies, heredocAt++));
 
-        if (body === null) {
-          bad(
-            "EINVAL",
-            `${redir.path.v}: missing here-document body`,
-          );
+        if (body === null) return { next: heredocAt, error: `EINVAL: ${redir.path.v}: missing here-document body` };
+        if (!redir.expand) {
+          redir.body = body;
+          continue;
         }
-
-        redir.body = redir.expand
-          ? await expandHereDoc(
-              requireValue(body, "src/sh/shell.ts:341"),
-              env,
-              this.s.pid,
-              code,
-              this.lastBg,
-              command => this.commandSubstitute(command),
-            )
-          : requireValue(body, "src/sh/shell.ts:348");
+        const expanded = await expandHereDoc(body, env, this.s.pid, code, this.lastBg, command => this.commandSubstitute(command));
+        if (expanded.error !== null) return { next: heredocAt, error: expanded.error };
+        redir.body = expanded.value;
       }
     }
 
-    return heredocAt;
+    return { next: heredocAt, error: null };
   }
 
   // Command, job and here-document state remain scoped to their current execution phase.
