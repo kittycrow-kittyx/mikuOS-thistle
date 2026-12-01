@@ -19,3 +19,7 @@ The integration branch pins the exact consolidated Thistle candidate. Its proces
 During startup the login process stays at the root directory until restoration and optional package installation finish. Its configured working directory is then resolved in the restored namespace. Thistle rejects root replacement while a process retains a non-root cwd. Shell redirections retain and restore descriptors through canonical duplication.
 
 The current milestone is complete Bake lowering of the canonical kernel and mikuOS userspace. Kernel-only lowering, hosted boot and passing behaviour tests are separate evidence. Transpilation, compilation and performance assessment remain later roadmap stages.
+
+## Direct native integration
+
+The native integration job mounts the committed base in native Thistle memory, starts an RV64 executable and runs the existing interactive boot test against the native entry. No hosted kernel fallback is provided. The hosted entry remains the default until this gate passes. The native entry currently uses a fresh in-memory root and a root session; persistent overlays and the TypeScript built-in shell still require integration.

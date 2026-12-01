@@ -1,0 +1,32 @@
+name: Native Thistle integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Native root, executable and interactive boot
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Verify canonical source pin
+        run: bash scripts/ci/verify-thistle-pin.sh
+      - name: Mount actual distribution root using native ABI
+        run: bun run test:native-root
+      - name: Execute installed GNU dd through native ABI
+        if: ${{ success() || failure() }}
+        run: bun run test:native-executable
+      - name: Boot native shell and run which dd and dd
+        if: ${{ success() || failure() }}
+        run: bun run test:native-boot

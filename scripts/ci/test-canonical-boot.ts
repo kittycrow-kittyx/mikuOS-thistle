@@ -9,7 +9,10 @@ let output = "";
 const terminal = new Terminal({ cols: 100, rows: 30,
   data(_terminal, bytes) { output += new TextDecoder().decode(bytes); },
 });
-const child = spawn([process.execPath, "mikuos.ts", "--kernel=thistle", "--root", root], { terminal });
+const argv = process.argv.includes("--native")
+  ? [process.execPath, "src/main/native-cli.ts"]
+  : [process.execPath, "mikuos.ts", "--kernel=thistle", "--root", root];
+const child = spawn(argv, { terminal });
 const plain = (): string => output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replaceAll("\r", "");
 const waitFor = async (pattern: RegExp): Promise<string> => {
   const deadline = Date.now() + 120000;

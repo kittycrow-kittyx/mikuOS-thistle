@@ -1,5 +1,6 @@
 import { readTreeManifest, type TreeMeta as Meta, type TreeManifest as Man } from "../fs/tree-meta.js";
 import { hostModule } from "./host-module.js";
+import { readBaseImage } from "./base-image.js";
 import { withValue } from "../../thistle/src/core/err.js";
 import { requireValue } from "../../thistle/src/core/err.js";
 import { fileSum } from "../../thistle/src/fs/tree.js";
@@ -177,33 +178,8 @@ default: {
 
 
   /** Read the committed guest metadata, including directories Git omits. */
-  private async readBase(): Promise<TreeEnt[]> {
-    const root = requireValue(this.baseRoot ?? null, "src/main/dir.ts:155");
-    const manifest = readTreeManifest(td.decode(await fs.readFile(path.join(root, metaName))));
-    if (manifest.ver !== 1 || !Array.isArray(manifest.ent) || !manifest.ent.some(e => e.p === "/" && e.k === "d")) {
-      throw new Error("invalid committed root image metadata");
-    }
-    const entries: TreeEnt[] = [];
-    const payloads = new Map<number, Uint8Array>();
-    const seen = new Set<string>();
-    for (const entry of manifest.ent) {
-      if (!entry.p.startsWith("/") || entry.p.split("/").includes("..") || seen.has(entry.p) ||
-          !["d", "f", "l"].includes(entry.k)) throw new Error("invalid committed root path: " + entry.p);
-      seen.add(entry.p);
-      if (entry.p === "/" + metaName || entry.p === "/dev" || entry.p.startsWith("/dev/") ||
-          entry.p === "/proc" || entry.p.startsWith("/proc/")) continue;
-      if (entry.k === "f") {
-        let data = (payloads.get(entry.id) ?? null);
-        // Persistence compares an inode and its current backing file within one update.
-        //@cg-expect-warning
-        if (!data) {
-          data = new Uint8Array(await fs.readFile(path.join(root, entry.p.slice(1))));
-          payloads.set(entry.id, data);
-        }
-        entries.push({"source": null, ...entry, data, sum: fileSum(data), size: data.length });
-      } else entries.push({"data": null, "source": null, ...entry });
-    }
-    return entries;
+  private readBase(): Promise<TreeEnt[]> {
+    return readBaseImage(requireValue(this.baseRoot ?? null, "committed base root"));
   }
 
   /** Migrate old default CLI roots without replacing existing paths. */
