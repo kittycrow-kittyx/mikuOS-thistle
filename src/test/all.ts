@@ -200,6 +200,22 @@ test("command probes retain missing-path behaviour and successful sibling operat
   assert.ok(missing.err.includes("not found"));
 });
 
+test("prepared stock assembly assets retain executable and object formats and aliases", async () => {
+  const r = await Rig.create();
+  for (const name of ["hello", "fib", "hello32"]) {
+    const source = r.os.s.readb("/usr/share/thistle/examples/" + name + ".to");
+    const executable = r.os.s.readb("/usr/bin/" + name + ".txe");
+    assert.ok(codec.unpack(source) instanceof Obj);
+    assert.ok(codec.unpack(executable) instanceof Exe);
+    assert.deepEqual(r.os.s.readb("/bin/" + name + ".txe"), executable);
+    assert.equal(r.os.s.stat("/usr/bin/" + name + ".txe").mode, 0o755);
+  }
+  assert.deepEqual(r.os.s.readb("/bin/hello.thx"), r.os.s.readb("/bin/hello.txe"));
+  assert.deepEqual(r.os.s.readb("/bin/hello.39"), r.os.s.readb("/bin/hello.txe"));
+  assert.ok(codec.unpack(r.os.s.readb("/usr/lib/thistle/crt0.to")) instanceof Obj);
+  assert.ok(codec.unpack(r.os.s.readb("/usr/lib/thistle32/crt0.to")) instanceof Obj);
+});
+
 test("preference validation reports input errors without mutating existing settings", () => {
   const initial = defaultPrefs();
   initial.historySize = 17;

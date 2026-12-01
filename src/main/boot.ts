@@ -9,6 +9,7 @@ import { Sys } from "../../thistle/src/core/sys.js";
 import { Tty } from "../../thistle/src/io/tty.js";
 import { Shell } from "../sh/shell.js";
 import { image, live } from "./image.js";
+import type { StockFile } from "./image.js";
 import { norm } from "../../thistle/src/fs/vfs.js";
 import { Net } from "../../thistle/src/net/net.js";
 import type { Tree } from "../../thistle/src/fs/tree.js";
@@ -27,6 +28,7 @@ export interface Host {
   state: HostState | null;
   lim: KernelOptions["lim"];
   operations: KernelOptions["operations"];
+  stock: readonly StockFile[];
   wasiGuest: WasmGuestRunner;
   put(s: string, ch: Ch): void | Promise<void>;
   halt: (() => void) | null;
@@ -54,7 +56,7 @@ export class Os {
     const config = host.config ?? DEFAULT_CONFIG;
     this.k = new Kern({ net, config, lim: host.lim, setId: host.setId ?? false, wasiGuest: host.wasiGuest, operations: host.operations });
     this.k.ttyFn = (x, e) => { Promise.resolve(host.put(x, e ? "err" : "out")).catch(console.error); };
-    image(this.k);
+    image(this.k, host.stock);
     this.tty = new Tty(
       (x, e) => host.put(x, e ? "err" : "out"),
       n => n === 2 ? this.sh.interrupt() : false,

@@ -1,0 +1,5 @@
+# main/stock-files
+
+The hosted image preparation step assembles and links stock examples using pinned ThistleASM, preserving guest paths, architecture, debug information and permissions. Canonical boot receives the files as data.
+
+Public name: `stockFiles`.

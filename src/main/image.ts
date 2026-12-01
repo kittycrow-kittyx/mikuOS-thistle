@@ -1,129 +1,17 @@
-import { bad, KErr, recover } from "../../thistle/src/core/err.js";
+import { bad, recover } from "../../thistle/src/core/err.js";
 import type { Kern } from "../../thistle/src/core/kernel.js";
-import { rootEntryKind, rootPathKind, resetLiveDirectory } from "./root-files.js";
+import { resetLiveDirectory } from "./root-files.js";
 import { dec, enc } from "../../thistle/src/io/stream.js";
 import { apps, refreshBuiltinRescues } from "../apps/index.js";
-import { Asm } from "../../thistle/thistle-asm/assembler.js";
-import { Link } from "../../thistle/thistle-asm/link.js";
-import { codec } from "../../thistle/thistle-asm/fmt.js";
-import { CRT032_TAS, CRT0_TAS, FIB_TAS, HELLO32_TAS, HELLO_TAS, SYS32_TAS, SYS_TAS } from "../../thistle/thistle-asm/lib.js";
 
 export const ROOT_IMAGE_VERSION = 6;
 
-const osRelease = (k: Kern): string => {
+export const osRelease = (k: Kern): string => {
   const config = k.config;
   return `NAME="${config.os.name}"\nPRETTY_NAME="${config.os.prettyName}"\nVERSION="v${config.os.version}"\nVERSION_ID="${config.os.version}"\nID=${config.os.id}\nKERNEL_NAME=${config.kernel.name}\nKERNEL_VERSION=${config.kernel.version}\nKERNEL_SOURCE=Thistle\nHOME_URL="${config.os.homeUrl}"\n`;
 };
 
-const replaceStockFile = (k: Kern, path: string, oldText: string, newText: string): void => {
-  // Inspect only canonical directory entries. Missing stock files are left
-  // untouched, as are user-supplied symlinks and renamed paths.
-  let parent = "/", kind = "dir";
-  for (const part of path.split("/").filter(Boolean)) {
-    if (kind !== "dir") throw new KErr("ENOTDIR", path);
-    const child = rootEntryKind(k, parent, part);
-    if (child === null || child === "link") return;
-    kind = child;
-    parent = parent === "/" ? `/${part}` : `${parent}/${part}`;
-  }
-  const text = k.fs.read(path, k.fs.authority);
-  if (text === oldText) k.fs.write(path, newText, k.fs.authority);
-};
-
-const addStockLink = (k: Kern, target: string, path: string): void => {
-  if (rootPathKind(k, path) !== null) return;
-  const found = k.operations.attempt(() => k.fs.stat(target, k.fs.authority));
-  if (!found.ok) return;
-  k.fs.symlink(target, path, k.fs.authority);
-};
-
-const addStockFile = (k: Kern, path: string, text: string, mode = 0o644): void => {
-  if (rootPathKind(k, path) === null) k.fs.mkfile(path, text, k.fs.authority, mode);
-};
-
-/** Apply only exact-match stock migrations; missing and user-edited files win. */
-export const migrateImage = (k: Kern, from: number): number => {
-  // Preserve the mature mikuOS 0.2 userspace while migrating only exact-match
-  // stock identity files to the canonical mikuOS 0.3 naming. Local branding
-  // and user-edited files remain authoritative.
-  if (from < ROOT_IMAGE_VERSION) {
-    replaceStockFile(k, "/etc/issue", "HatsuneMiku OS 2.1.0 \\n \\l\n", k.config.messages.issue);
-    replaceStockFile(
-      k,
-      "/etc/os-release",
-      "NAME=\"HatsuneMiku OS\"\nPRETTY_NAME=\"初音ミクOS\"\nID=hatsunemiku\nVERSION=2.1.0\nVERSION_ID=2.1.0\nKERNEL_NAME=Thistle\nKERNEL_PRETTY_NAME=\"Thistle Kernel\"\nHOME_URL=\"https://kittycrow.dev\"\n",
-      osRelease(k),
-    );
-    replaceStockFile(
-      k,
-      "/etc/motd",
-      "Welcome to HatsuneMiku OS 2.1.0, the 64-bit TypeScript Unix-like system.\nBased on the Thistle Kernel, HatsuneMiku OS is a free and open-source operating system for the web.\n",
-      k.config.messages.motd,
-    );
-    replaceStockFile(
-      k,
-      "/boot/thistle.yaml",
-      "name: Thistle\ndistro: HatsuneMiku OS\ndistro_display: 初音ミクOS\nrelease: 2.1.0\nkernel: user-space\nabi: [thistle64, thistle32-compat, rv64gc, wasi_snapshot_preview1]\nnative: [as, ld, dis, nm, size, tcc, clang, gcc]\ntoolchain: 2.1.0-r2\nnetwork: http-fetch\nauthor: Kitty Crow\nhome: https://kittycrow.dev\n",
-      bootManifest(k),
-    );
-    addStockFile(k, "/boot/mikuos.yaml", bootManifest(k));
-  }
-  if (from < 1) {
-    replaceStockFile(k, "/etc/issue", "Thistle OS 2.0.0 \\n \\l\n", k.config.messages.issue);
-    replaceStockFile(
-      k,
-      "/etc/os-release",
-      "NAME=Thistle\nVERSION=2.0.0\nVERSION_ID=2.0.0\nID=thistle\nPRETTY_NAME=\"Thistle OS 2.0.0\"\nHOME_URL=\"https://example.invalid/thistle\"\n",
-      osRelease(k),
-    );
-  }
-  if (from < 2) {
-    replaceStockFile(
-      k,
-      "/etc/motd",
-      "Welcome to Thistle 2.0.0, the 64-bit TypeScript Unix-like system.\nRun 'hello.txe' for Thistle64, 'hello32.txe' for compatibility, or 'help'.\n",
-      k.config.messages.motd,
-    );
-  }
-  if (from < 3) {
-    replaceStockFile(
-      k,
-      "/etc/os-release",
-      `NAME="${k.config.os.name}"\nPRETTY_NAME="${k.config.os.prettyName}"\nVERSION="v${k.config.os.version}"\nVERSION_ID="${k.config.os.version}"\nID=${k.config.os.id}\nKERNEL_NAME=${k.config.kernel.name}\nKERNEL_VERSION=${k.config.kernel.version}\nHOME_URL="${k.config.os.homeUrl}"\n`,
-      osRelease(k),
-    );
-    replaceStockFile(
-      k,
-      "/etc/motd",
-      "Welcome to mikuOS v0.3 on the Thistle 2.1.0 kernel.\nRun 'hello.txe', or compile on the host with thistlecc. Run 'help' for userland.\n",
-      k.config.messages.motd,
-    );
-    replaceStockFile(
-      k,
-      "/boot/thistle.yaml",
-      "name: Thistle\nrelease: 2.0.0\nkernel: user-space\nabi: [thistle64, thistle32-compat, wasi_snapshot_preview1]\nnative: [as, ld, dis, nm, size]\nnetwork: http-fetch\n",
-      bootManifest(k),
-    );
-    addStockLink(k, "/usr/bin/hello.txe", "/usr/bin/hello.thx");
-    addStockLink(k, "/usr/bin/hello.txe", "/usr/bin/hello.39");
-    addStockLink(k, "/usr/bin/hello.thx", "/bin/hello.thx");
-    addStockLink(k, "/usr/bin/hello.39", "/bin/hello.39");
-  }
-  if (from < 4) {
-    replaceStockFile(
-      k,
-      "/etc/motd",
-      "Welcome to mikuOS v0.3 on the direct Thistle 2.1.0 kernel.\nRun 'hello.txe', or compile on the host with thistlecc. Run 'help' for userland.\n",
-      k.config.messages.motd,
-    );
-  }
-  if (from < 5) {
-    refreshBuiltinRescues(k);
-  }
-  return ROOT_IMAGE_VERSION;
-};
-
-const bootManifest = (k: Kern): string => {
+export const bootManifest = (k: Kern): string => {
   const config = k.config;
   return `os_name: ${config.os.name}\nos_release: v${config.os.version}\nkernel_name: ${k.name}\nkernel_source: Thistle\nkernel_release: ${k.release}\nmachine: ${config.kernel.machine}\nhost_compiler: thistlecc\nbuild_policy: host-only-thistlecc\n`;
 };
@@ -146,8 +34,14 @@ export const identity = (k: Kern, overwrite = true): void => {
   f("/boot/thistle.yaml", boot);
 };
 
-/** Install distribution defaults before overlay restoration. */
-export const image = (k: Kern): void => {
+export interface StockFile {
+  path: string;
+  data: string | Uint8Array;
+  mode: number;
+}
+
+/** Install distribution defaults and prepared stock assets before overlay restoration. */
+export const image = (k: Kern, stock: readonly StockFile[]): void => {
   // Shared temporary directories permit guest writes; root's home remains private.
   // Tool examples retain the canonical assembler formats for compatibility guests.
   const d = (p: string, mode = 0o755): void => { k.fs.mkdir(p, k.fs.authority, mode); };
@@ -169,40 +63,15 @@ export const image = (k: Kern): void => {
   f("/home/guest/readme.txt", k.config.messages.guestReadme, 0o644);
   k.fs.chown("/home/guest/readme.txt", 1000, 1000, k.fs.authority);
   f("/usr/share/examples.thsh", "#!/bin/thsh\necho 'three one two two' | tr ' ' '\\n' | sort | uniq -c\nmkdir -p /tmp/thistle-demo\necho 'written through a redirect' > /tmp/thistle-demo/note\ncat /tmp/thistle-demo/note\n", 0o755);
-  f("/usr/include/thistle/sys.tas", SYS_TAS);
-  f("/usr/include/thistle32/sys.tas", SYS32_TAS);
-  f("/usr/lib/thistle/crt0.tas", CRT0_TAS);
-  f("/usr/lib/thistle32/crt0.tas", CRT032_TAS);
-  f("/usr/share/thistle/examples/hello.tas", HELLO_TAS);
-  f("/usr/share/thistle/examples/hello32.tas", HELLO32_TAS);
-  f("/usr/share/thistle/examples/fib.tas", FIB_TAS);
+  for (const file of stock) f(file.path, file.data, file.mode);
   identity(k);
-
   apps(k);
   k.fs.symlink("/bin/thsh", "/bin/-sh", k.fs.authority);
-  const inc = (name: string): { src: string; file: string } => ({ src: k.fs.read(name, k.fs.authority), file: name });
-  const crt = new Asm(k.operations, inc, {"defs": {}, "arch": "thistle64",  debug: true }).run(CRT0_TAS, "/usr/lib/thistle/crt0.tas").obj;
-  f("/usr/lib/thistle/crt0.to", codec.pack(crt));
-  const crt32 = new Asm(k.operations, inc, {"defs": {},  debug: true, arch: "thistle32" }).run(CRT032_TAS, "/usr/lib/thistle32/crt0.tas").obj;
-  f("/usr/lib/thistle32/crt0.to", codec.pack(crt32));
-  for (const [name, src] of [["hello", HELLO_TAS], ["fib", FIB_TAS]] as const) {
-    const obj = new Asm(k.operations, inc, {"defs": {}, "arch": "thistle64",  debug: true }).run(src, `/usr/share/thistle/examples/${name}.tas`).obj;
-    f(`/usr/share/thistle/examples/${name}.to`, codec.pack(obj));
-    const exe = new Link().run([obj], {"entry": null, "base": null, "mem": null,  names: [`${name}.to`] }).exe;
-    const bin = codec.pack(exe);
-    f(`/usr/bin/${name}.txe`, bin, 0o755);
-    k.fs.symlink(`/usr/bin/${name}.txe`, `/bin/${name}.txe`, k.fs.authority);
-    if (name === "hello") {
-      k.fs.symlink(`/usr/bin/${name}.txe`, `/usr/bin/${name}.thx`, k.fs.authority);
-      k.fs.symlink(`/usr/bin/${name}.txe`, `/usr/bin/${name}.39`, k.fs.authority);
-      k.fs.symlink(`/usr/bin/${name}.thx`, `/bin/${name}.thx`, k.fs.authority);
-      k.fs.symlink(`/usr/bin/${name}.39`, `/bin/${name}.39`, k.fs.authority);
-    }
+  for (const name of ["hello", "fib", "hello32"]) k.fs.symlink(`/usr/bin/${name}.txe`, `/bin/${name}.txe`, k.fs.authority);
+  for (const suffix of ["thx", "39"]) {
+    k.fs.symlink("/usr/bin/hello.txe", `/usr/bin/hello.${suffix}`, k.fs.authority);
+    k.fs.symlink(`/usr/bin/hello.${suffix}`, `/bin/hello.${suffix}`, k.fs.authority);
   }
-  const old = new Asm(k.operations, inc, {"defs": {},  debug: true, arch: "thistle32" }).run(HELLO32_TAS, "/usr/share/thistle/examples/hello32.tas").obj;
-  f("/usr/share/thistle/examples/hello32.to", codec.pack(old));
-  f("/usr/bin/hello32.txe", codec.pack(new Link().run([old], {"entry": null, "base": null, "mem": null,  names: ["hello32.to"] }).exe), 0o755);
-  k.fs.symlink("/usr/bin/hello32.txe", "/bin/hello32.txe", k.fs.authority);
   k.log("vfs: root image mounted read-write");
   k.log("native: thistle64 loader and Thistle 1 compatibility registered");
   k.log("net: HTTP transport registered");

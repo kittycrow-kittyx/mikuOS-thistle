@@ -12,7 +12,7 @@ import type { Rel, Sec, Sym } from "../../thistle/thistle-asm/fmt.js";
 import { decode, I_SZ, text } from "../../thistle/thistle-asm/isa.js";
 import { decode64, I64_SZ, text64 } from "../../thistle/thistle-asm/isa64.js";
 import { hex } from "../../thistle/thistle-asm/syn.js";
-import { elf } from "../elf/elf.js";
+import { elfParser } from "../elf/parser.js";
 
 const dir = (p: string): string => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) || "/" : ".";
 const put = (s: Sys, p: string, b: Uint8Array, mode: number): void => { s.writeb(p, b); s.chmod(p, mode); };
@@ -146,7 +146,7 @@ default: { i++; }
     }
     if (a.length !== 1) bad("EINVAL", "elf2thx: one input ELF is required");
     const input = requireValue(firstArgument(a), "elf2thx input");
-    const result = elf.parse(s.readb(input), input), x = result.exe;
+    const result = elfParser.parse(s.readb(input), input), x = result.exe;
     if (x === null) return bad("ENOEXEC", result.message ?? "invalid ELF executable");
     const b = codec.pack(x);
     if (out === "-") await s.out(b); else put(s, out, b, 0o755);
