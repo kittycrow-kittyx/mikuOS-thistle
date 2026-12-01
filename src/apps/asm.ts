@@ -4,15 +4,50 @@ import { firstArgument, takeArgument } from "../core/arguments.js";
 import { ensure, withValue, indexedValue, requireValue, bad, recover } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
+import type { Operations } from "../../thistle/src/core/err.js";
 import { norm } from "../../thistle/src/fs/vfs.js";
-import { Asm } from "../../thistle/thistle-asm/assembler.js";
-import { Link } from "../../thistle/thistle-asm/link.js";
 import { Bin, Exe, Obj, codec } from "../../thistle/thistle-asm/fmt.js";
 import type { Rel, Sec, Sym } from "../../thistle/thistle-asm/fmt.js";
 import { decode, I_SZ, text } from "../../thistle/thistle-asm/isa.js";
 import { decode64, I64_SZ, text64 } from "../../thistle/thistle-asm/isa64.js";
 import { hex } from "../../thistle/thistle-asm/syn.js";
 import { elfParser } from "../elf/parser.js";
+
+/** Assembly source and include reads retain the requesting process's filesystem authority. */
+export interface AssemblyRequest {
+  operations: Operations;
+  include: (name: string, from: string) => { src: string; file: string };
+  source: string;
+  file: string;
+  arch: "thistle32" | "thistle64";
+  debug: boolean;
+  defs: Record<string, string>;
+}
+
+export interface AssemblyResult {
+  obj: Obj;
+  list: string;
+  warn: string[];
+}
+
+export interface LinkRequest {
+  objects: Obj[];
+  entry: string;
+  names: string[];
+  base: number | null;
+  mem: number | null;
+}
+
+export interface LinkResult {
+  exe: Exe;
+  map: string;
+}
+
+/** An embedding supplies the canonical assembler and linker, not guest filesystem access. */
+export interface Toolchain {
+  assemble(request: AssemblyRequest): AssemblyResult;
+  link(request: LinkRequest): LinkResult;
+}
 
 const dir = (p: string): string => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) || "/" : ".";
 const put = (s: Sys, p: string, b: Uint8Array, mode: number): void => { s.writeb(p, b); s.chmod(p, mode); };
@@ -48,7 +83,7 @@ abstract class ToolApp extends App {
 
 // Distinct commands deliberately implement the shared App contract.
 export class AsApp extends ToolApp {
-  constructor() { super("as", "Assemble Thistle64 or compatibility Thistle32 source.", "as [--64|--32] [-g] [-I dir] [-D name[=value]] [-o file] [--listing file] source"); }
+  constructor(private readonly toolchain: Toolchain) { super("as", "Assemble Thistle64 or compatibility Thistle32 source.", "as [--64|--32] [-g] [-I dir] [-D name[=value]] [-o file] [--listing file] source"); }
   // Resolve options before reading source; assembly must use the selected architecture and include paths.
   override async run(s: Sys, av: string[]): Promise<number> {
     const a = [...av], inc: string[] = [], defs: Record<string, string> = {};
@@ -82,7 +117,7 @@ default: { i++; }
     if (a.length > 1) bad("EINVAL", "as: one translation unit is accepted per object");
     const file = indexedValue(a, 0, "-"), src = file === "-" ? await s.input() : s.read(file);
     const load = (name: string, from: string) => loadInclude(s, inc, name, from);
-    const z = new Asm(s.k.operations, load, { debug, defs, arch }).run(src, file === "-" ? "<stdin>" : norm(file, s.cwd));
+    const z = this.toolchain.assemble({ operations: s.k.operations, include: load, source: src, file: file === "-" ? "<stdin>" : norm(file, s.cwd), debug, defs, arch });
     for (const w of z.warn) await s.err(`as: warning: ${w}\n`);
     const b = codec.pack(z.obj); if (out === "-") await s.out(b); else put(s, out, b, 0o644);
     if (list) s.write(list, z.list);
@@ -92,7 +127,7 @@ default: { i++; }
 
 // Distinct commands deliberately implement the shared App contract.
 export class LdApp extends ToolApp {
-  constructor() { super("ld", "Link Thistle objects into a native executable.", "ld [-e symbol] [-o file] [--Map file] [--image-base n] [--memory n] object ..."); }
+  constructor(private readonly toolchain: Toolchain) { super("ld", "Link Thistle objects into a native executable.", "ld [-e symbol] [-o file] [--Map file] [--image-base n] [--memory n] object ..."); }
   override async run(s: Sys, av: string[]): Promise<number> {
     // Collect linker options before resolving input objects so missing option values fail before an executable is emitted.
     const a = [...av], files: string[] = [];
@@ -121,10 +156,10 @@ default: {  files.push(x); i++;  }
       const x = await readBinary(s, p);
       os.push(x instanceof Obj ? x : bad("ENOEXEC", `${p}: not a relocatable object`));
     }
-    const opt: { entry: string; names: string[]; base: number | null; mem: number | null } = {"base": null, "mem": null, entry, names: files };
+    const opt: LinkRequest = { objects: os, base: null, mem: null, entry, names: files };
     if (base !== null) { ensure(!(!Number.isSafeInteger(base) || base < 0), () => bad("EINVAL", "ld: bad image base")); opt.base = base; }
     if (mem !== null) { ensure(!(!Number.isSafeInteger(mem) || mem < 0), () => bad("EINVAL", "ld: bad memory size")); opt.mem = mem; }
-    const z = new Link().run(os, opt), b = codec.pack(z.exe); if (out === "-") await s.out(b); else put(s, out, b, 0o755);
+    const z = this.toolchain.link(opt), b = codec.pack(z.exe); if (out === "-") await s.out(b); else put(s, out, b, 0o755);
     if (map) s.write(map, z.map); return 0;
   }
 }

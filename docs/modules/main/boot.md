@@ -14,3 +14,5 @@ Public names: `Ch`, `Host`, `HostState`, `Os`, `boot`.
 working-directory resolution and user preferences. Direct users of `Os.s` must
 await it before changing credentials or using filesystem services. Boot retains
 no non-root cwd inode while the root image is being restored.
+
+The host must also supply a `Toolchain` implementation for assembly and linking. This capability is distinct from the kernel ABI and does not provide additional filesystem authority.

@@ -3,6 +3,7 @@ import type { Kern } from "../../thistle/src/core/kernel.js";
 import { resetLiveDirectory } from "./root-files.js";
 import { dec, enc } from "../../thistle/src/io/stream.js";
 import { apps, refreshBuiltinRescues } from "../apps/index.js";
+import type { Toolchain } from "../apps/asm.js";
 
 export const ROOT_IMAGE_VERSION = 6;
 
@@ -41,7 +42,7 @@ export interface StockFile {
 }
 
 /** Install distribution defaults and prepared stock assets before overlay restoration. */
-export const image = (k: Kern, stock: readonly StockFile[]): void => {
+export const image = (k: Kern, stock: readonly StockFile[], toolchain: Toolchain): void => {
   // Shared temporary directories permit guest writes; root's home remains private.
   // Tool examples retain the canonical assembler formats for compatibility guests.
   const d = (p: string, mode = 0o755): void => { k.fs.mkdir(p, k.fs.authority, mode); };
@@ -65,7 +66,7 @@ export const image = (k: Kern, stock: readonly StockFile[]): void => {
   f("/usr/share/examples.thsh", "#!/bin/thsh\necho 'three one two two' | tr ' ' '\\n' | sort | uniq -c\nmkdir -p /tmp/thistle-demo\necho 'written through a redirect' > /tmp/thistle-demo/note\ncat /tmp/thistle-demo/note\n", 0o755);
   for (const file of stock) f(file.path, file.data, file.mode);
   identity(k);
-  apps(k);
+  apps(k, toolchain);
   k.fs.symlink("/bin/thsh", "/bin/-sh", k.fs.authority);
   for (const name of ["hello", "fib", "hello32"]) k.fs.symlink(`/usr/bin/${name}.txe`, `/bin/${name}.txe`, k.fs.authority);
   for (const suffix of ["thx", "39"]) {

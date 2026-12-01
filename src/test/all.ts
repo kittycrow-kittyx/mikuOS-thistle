@@ -200,6 +200,18 @@ test("command probes retain missing-path behaviour and successful sibling operat
   assert.ok(missing.err.includes("not found"));
 });
 
+test("interactive assembler and linker retain guest input and output behaviour", async () => {
+  const r = await Rig.create();
+  const s = r.os.s;
+  s.write("/tmp/capability.tas", s.read("/usr/share/thistle/examples/hello.tas"));
+  assert.equal((await r.run("as -g -o /tmp/capability.to /tmp/capability.tas")).code, 0);
+  assert.ok(codec.unpack(s.readb("/tmp/capability.to")) instanceof Obj);
+  assert.equal((await r.run("ld -o /tmp/capability.txe /tmp/capability.to")).code, 0);
+  assert.ok(codec.unpack(s.readb("/tmp/capability.txe")) instanceof Exe);
+  assert.equal(s.stat("/tmp/capability.txe").mode, 0o755);
+  assert.equal((await r.run("/tmp/capability.txe")).code, 0);
+});
+
 test("prepared stock assembly assets retain executable and object formats and aliases", async () => {
   const r = await Rig.create();
   for (const name of ["hello", "fib", "hello32"]) {

@@ -4,6 +4,19 @@ import { Link } from "../../thistle/thistle-asm/link.js";
 import { codec } from "../../thistle/thistle-asm/fmt.js";
 import { CRT032_TAS, CRT0_TAS, FIB_TAS, HELLO32_TAS, HELLO_TAS, SYS32_TAS, SYS_TAS, libInc } from "../../thistle/thistle-asm/lib.js";
 import type { StockFile } from "./image.js";
+import type { Toolchain, AssemblyRequest, AssemblyResult, LinkRequest, LinkResult } from "../apps/asm.js";
+
+/** The hosted toolchain uses the pinned implementation with process-scoped include reads. */
+export const canonicalToolchain: Toolchain = {
+  assemble(request: AssemblyRequest): AssemblyResult {
+    const { operations, include, source, file, arch, debug, defs } = request;
+    return new Asm(operations, include, { arch, debug, defs }).run(source, file);
+  },
+  link(request: LinkRequest): LinkResult {
+    const { objects, entry, names, base, mem } = request;
+    return new Link().run(objects, { entry, names, base, mem });
+  },
+};
 
 /** Produce the stock executable bytes before canonical boot, using the pinned assembler. */
 export function stockFiles(operations: Operations): StockFile[] {
