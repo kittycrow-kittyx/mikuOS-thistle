@@ -1,0 +1,13 @@
+# Full mikuOS Baguette exception checkpoint
+
+Checked 1 December 2026 against mikuOS integration commit `460e2380e9a4dfdac123b484284956a365e86511`, canonical Thistle `ce1f486444c9f80540ddb78ef568cc106c6de05a`, nested ThistleASM `7b2867560e73adad2f19845d0f24412de8b175d7`, Baguette `2f0dd3864c9121a6720ab1a476814778d3e106e8` (v1.0.2), and Bake `9e323d67b08cdcf75cc82f6364c650a75a52ae0d` (v1.0.3).
+
+Evidence: [complete Baguette CI run](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46464588091), job 142009681681, and [passing Bake run](https://github.com/kittycrow-kittyx/mikuOS-thistle/actions/runs/46464587441). Bake reports 0 errors, 0 warnings and 109 files emitted. Baguette stops at its AOT validation before AssemblyScript/WAT/WASM emission with **256 BQ2201 diagnostics**. No compiled whole-OS boot is established.
+
+The 256 diagnostic sites span 42 source files: 132 in ThistleASM, 72 in Thistle, 52 in mikuOS. Largest concentrations: ThistleASM assembler.ts 58, fmt.ts 23, preprocessor.ts 19, link.ts 15, expr.ts 10; Thistle native/vfs-image.ts 18, vm/rv64.ts 13, native/memory.ts 9; mikuOS sh/shell.ts 14, sh/lex.ts 10. These counts came from the first AOT diagnostic block of the exact CI job log, excluding the repeated GitHub error annotation.
+
+Baguette's `src/local-exceptions.ts` only accepts synchronous catches with no bound error or finally, and a closed body of primitive expressions and discarded literal throws. `src/compiler.ts` rejects every other try/throw before generation. Expanding its accepted set without lowering runtime behaviour would silently change failure handling. The compiler needs a typed exception representation, propagation and handler dispatch across synchronous calls, plus value-preserving catches and finally paths. Async methods also require exception state carried through suspension and resumption. Preserve original error identity and the cleanup order, including errors thrown during finally. Add focused compiler fixtures for nested calls, rethrow, caught values, finally on normal/return/throw, and asynchronous rejection before attempting the full graph again.
+
+Keep one canonical Thistle kernel and the installed userland/assembler. Maintain the full Bake 0/0 gate and its 109 emitted files, strict Code Guards, TypeScript, hosted 69 tests, actual boot to input and `/bin/dd` byte-copy. The Baguette full-graph workflow already records exact revisions and uploads diagnostics. A passing front-end alone is insufficient: require generated modular WAT and WASM, instantiate the binary, and verify the boot contract. Do not claim success from the current failing experiment.
+
+This document records investigation only. No compiler source was changed in this checkpoint.
