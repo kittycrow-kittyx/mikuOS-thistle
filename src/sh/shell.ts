@@ -13,13 +13,26 @@ import type { Cmd, Tok, Unit, Word } from "./lex.js";
 import { decodeHistory, encodeHistory, globMatches, historyMatches as findHistoryMatches } from "./history.js";
 import { defaultPrefs, parsePrefs, preferenceKey, preferenceLine, prefsText, updatePrefsText, type ShellPrefs } from "./prefs.js";
 
-interface Job {
-  id: number;
-  pgid: number;
-  ps: Proc[];
-  src: string;
-  done: Promise<number>;
-  code: number | null;
+/** Children are started concurrently; their terminal receipts resolve with numeric status. */
+async function waitProcesses(processes: readonly Proc[]): Promise<number> {
+  let code = 0;
+  for (const process of processes) code = await process.done;
+  return code;
+}
+
+class Job {
+  readonly done: Promise<number>;
+  code: number | null = null;
+
+  constructor(readonly id: number, readonly pgid: number, readonly ps: Proc[], readonly src: string) {
+    this.done = this.wait();
+  }
+
+  private async wait(): Promise<number> {
+    const status = await waitProcesses(this.ps);
+    this.code = status;
+    return status;
+  }
 }
 
 export interface HereDocRequest {
@@ -475,21 +488,19 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       ps.push(p);
       sin = pipe ?? sin;
     }
-    const done = Promise.all(ps.map(p => p.done)).then(a => a.reduce((_last, value) => value, 0), null);
     if (u.bg) {
-      const j: Job = {"code": null, id: this.jid++, pgid: requireValue(pgid, "src/sh/shell.ts:490"), ps, src: u.src, done };
+      const j = new Job(this.jid++, requireValue(pgid, "background process group"), ps, u.src);
       this.jobs.set(j.id, j);
-      this.lastBg = requireValue(pgid, "src/sh/shell.ts:492");
-      done.then(n => { j.code = n; }, null);
+      this.lastBg = j.pgid;
       await this.s.out(`[${j.id}] ${j.pgid}\n`);
       return 0;
     }
-    this.fg = requireValue(pgid, "src/sh/shell.ts:497");
-    try {
-      const code = await done;
-      for (const p of ps) this.s.reap(p.pid);
-      return code;
-    } finally { this.fg = 0; }
+    this.fg = requireValue(pgid, "foreground process group");
+    const code = await waitProcesses(ps);
+    // Proc.done only resolves. Clear foreground before synchronous reaping can fail.
+    this.fg = 0;
+    this.reapProcesses(ps);
+    return code;
   }
 
   private assign(a: string[]): { a: string[]; val: Map<string, string> } {
@@ -646,8 +657,9 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     }
     const process = this.s.start(target, args, { fds: null, pgid: null, cwd: null,
       io: this.base(), env: this.s.env() as Map<string, string> });
-    try { return await process.done; }
-    finally { this.s.reap(process.pid); }
+    const code = await process.done;
+    this.s.reap(process.pid);
+    return code;
   }
 
   private async historyBuiltin(args: string[]): Promise<number> {
@@ -719,12 +731,15 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   private async foreground(x: string): Promise<number> {
     const j = this.job(x);
     this.fg = j.pgid;
-    try {
-      const n = await j.done;
-      for (const p of j.ps) this.s.reap(p.pid);
-      this.jobs.delete(j.id);
-      return n;
-    } finally { this.fg = 0; }
+    const n = await j.done;
+    this.fg = 0;
+    this.reapProcesses(j.ps);
+    this.jobs.delete(j.id);
+    return n;
+  }
+
+  private reapProcesses(processes: readonly Proc[]): void {
+    for (const process of processes) this.s.reap(process.pid);
   }
 
   private async waitJob(x: string | null = null): Promise<number> {

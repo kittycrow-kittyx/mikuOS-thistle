@@ -1503,6 +1503,19 @@ test("text operands preserve missing, empty and repeated values", async () => {
   }
 });
 
+test("pipeline completion retains the last exit status and reaps every child", async () => {
+  const r = await Rig.create();
+  assert.equal((await r.run("false | true")).code, 0);
+  assert.equal((await r.run("true | false")).code, 1);
+  assert.equal((await r.run("command false")).code, 1);
+  assert.equal((await r.run("false | true &")).code, 0);
+  assert.equal((await r.run("wait %1")).code, 0);
+  assert.equal((await r.run("true | false &")).code, 0);
+  assert.equal((await r.run("wait %2")).code, 1);
+  assert.equal(r.os.sh.jobs.size, 0);
+  assert.equal(r.os.k.ps().length, 2);
+});
+
 test("background jobs and signals", async () => {
   const r = (await Rig.create());
   let x = await r.run("sleep 30 &");

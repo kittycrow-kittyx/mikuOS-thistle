@@ -15,3 +15,5 @@ history operations and preference operations to separate methods. `command -p`
 retains its temporary PATH through the awaited operation and restores either the
 previous value or its absence. Redirection saves native descriptors and restores
 them in finalisation, including command failures and nested substitutions.
+
+Pipelines start their children concurrently and await their numeric terminal receipts in pipeline order. The final child's status determines the pipeline result. Foreground tracking is cleared before synchronous reaping, and background jobs retain their completion status without a Promise callback chain.
