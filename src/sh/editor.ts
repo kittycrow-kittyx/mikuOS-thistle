@@ -399,7 +399,7 @@ export class LineEditor {
       : this.continuation + current;
     this.continuation = "";
 
-    const result = this.host.shell.s.k.operations.attempt(() => this.host.shell.heredocs(source));
+    const result = this.host.shell.s.operations.attempt(() => this.host.shell.heredocs(source));
     if (!result.ok) {
       this.host.execute(source, []);
       return;
