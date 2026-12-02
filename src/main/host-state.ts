@@ -1,7 +1,8 @@
 import { requireValue, withValue } from "../../thistle/src/core/err.js";
 import { treeFs } from "../../thistle/src/fs/tree.js";
 import type { Kern } from "../../thistle/src/core/kernel.js";
-import { live, migrateImage, ROOT_IMAGE_VERSION } from "./image.js";
+import { live, ROOT_IMAGE_VERSION } from "./image.js";
+import { migrateImage } from "./image-migration.js";
 import type { Host, HostState, Os } from "./boot.js";
 
 type HostCapabilities = Pick<Host, "tree" | "pkg" | "requireTree" | "put" | "onBootProgress">;

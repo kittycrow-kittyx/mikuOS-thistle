@@ -1,0 +1,40 @@
+name: Native Thistle integration
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Native root, executable and interactive boot
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Verify canonical source pin
+        run: bash scripts/ci/verify-thistle-pin.sh
+      - name: Test pinned kernel native syscall contracts
+        run: bun test --timeout 60000 thistle/src/test/native-vfs-syscall.test.ts
+      - name: Mount actual distribution root using native ABI
+        if: ${{ success() || failure() }}
+        run: bun run test:native-root
+      - name: Run the actual which launcher against native VFS
+        run: bun src/test/native-integration.ts --which
+      - name: Run existing thsh parser against native userspace
+        if: ${{ success() || failure() }}
+        run: bun src/test/native-integration.ts --shell
+      - name: Execute installed GNU dd through native ABI
+        if: ${{ success() || failure() }}
+        run: bun run test:native-executable
+      - name: Boot native shell and run which dd and dd
+        if: ${{ success() || failure() }}
+        run: bun run test:native-boot

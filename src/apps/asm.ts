@@ -1,23 +1,66 @@
 // This module composes kernel, toolchain or integration-test boundaries and intentionally imports their contracts.
 //@cg-expect-warning
-import { ensure } from "../../thistle/src/core/err.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { firstArgument, takeArgument } from "../core/arguments.js";
+import { ensure, withValue, indexedValue, requireValue, bad, recover } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
-import { bad } from "../../thistle/src/core/err.js";
+import type { Operations } from "../../thistle/src/core/err.js";
 import { norm } from "../../thistle/src/fs/vfs.js";
-import { Asm } from "../../thistle/thistle-asm/asm.js";
-import { Link } from "../../thistle/thistle-asm/link.js";
 import { Bin, Exe, Obj, codec } from "../../thistle/thistle-asm/fmt.js";
 import type { Rel, Sec, Sym } from "../../thistle/thistle-asm/fmt.js";
 import { decode, I_SZ, text } from "../../thistle/thistle-asm/isa.js";
 import { decode64, I64_SZ, text64 } from "../../thistle/thistle-asm/isa64.js";
 import { hex } from "../../thistle/thistle-asm/syn.js";
-import { elf } from "../elf/elf.js";
+import { elfParser } from "../elf/parser.js";
+
+/** Assembly source and include reads retain the requesting process's filesystem authority. */
+export interface AssemblyRequest {
+  operations: Operations;
+  include: (name: string, from: string) => { src: string; file: string };
+  source: string;
+  file: string;
+  arch: "thistle32" | "thistle64";
+  debug: boolean;
+  defs: Record<string, string>;
+}
+
+export interface AssemblyResult {
+  obj: Obj;
+  list: string;
+  warn: string[];
+}
+
+export interface LinkRequest {
+  objects: Obj[];
+  entry: string;
+  names: string[];
+  base: number | null;
+  mem: number | null;
+}
+
+export interface LinkResult {
+  exe: Exe;
+  map: string;
+}
+
+/** An embedding supplies the canonical assembler and linker, not guest filesystem access. */
+export interface Toolchain {
+  assemble(request: AssemblyRequest): AssemblyResult;
+  link(request: LinkRequest): LinkResult;
+}
 
 const dir = (p: string): string => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) || "/" : ".";
 const put = (s: Sys, p: string, b: Uint8Array, mode: number): void => { s.writeb(p, b); s.chmod(p, mode); };
+
+/** Search the source directory, explicit include directories and system headers in order. */
+function loadInclude(s: Sys, inc: readonly string[], name: string, from: string): { src: string; file: string } {
+  const q = name.startsWith("/") ? [name] : [norm(`${dir(from)}/${name}`, s.cwd), ...inc.map(x => norm(`${x}/${name}`, s.cwd)), norm(`/usr/include/${name}`)];
+  for (const p of q) {
+    const source = recover<string | null>(s.k.operations, () => s.read(p), () => null);
+    if (source !== null) return { src: source, file: p };
+  }
+  throw new Error(`include not found: ${name}`);
+}
 
 async function decodeBinary(s: Sys, path: string): Promise<Bin> {
   const bytes = s.readb(path);
@@ -34,18 +77,19 @@ function readBinary(s: Sys, path: string): Promise<Bin> {
 // Distinct commands deliberately implement the shared App contract.
 abstract class ToolApp extends App {
   protected val(a: string[], i: number, k: string): string {
-    const x = (a[i + 1] ?? null); if (!x) return bad("EINVAL", `${k} needs a value`); a.splice(i, 2); return x;
+    const x = (indexedValue(a, i + 1)); if (!x) return bad("EINVAL", `${k} needs a value`); a.splice(i, 2); return x;
   }
 }
 
 // Distinct commands deliberately implement the shared App contract.
 export class AsApp extends ToolApp {
-  constructor() { super("as", "Assemble Thistle64 or compatibility Thistle32 source.", "as [--64|--32] [-g] [-I dir] [-D name[=value]] [-o file] [--listing file] source"); }
+  constructor(private readonly toolchain: Toolchain) { super("as", "Assemble Thistle64 or compatibility Thistle32 source.", "as [--64|--32] [-g] [-I dir] [-D name[=value]] [-o file] [--listing file] source"); }
+  // Resolve options before reading source; assembly must use the selected architecture and include paths.
   override async run(s: Sys, av: string[]): Promise<number> {
     const a = [...av], inc: string[] = [], defs: Record<string, string> = {};
     let out = "a.to", list = "", debug = false, arch: "thistle32" | "thistle64" = "thistle64";
     for (let i = 0; i < a.length;) {
-      const x = requireValue(a[i] ?? null, "src/apps/asm.ts:34");
+      const x = requireValue(indexedValue(a, i), "src/apps/asm.ts:34");
       switch (true) {
 case !!(x === "-g"): {  debug = true; a.splice(i, 1);
 break; }
@@ -71,15 +115,9 @@ default: { i++; }
 }
     }
     if (a.length > 1) bad("EINVAL", "as: one translation unit is accepted per object");
-    const file = a[0] ?? "-", src = file === "-" ? await s.input() : s.read(file);
-    const load = (name: string, from: string) => {
-      const q = name.startsWith("/") ? [name] : [norm(`${dir(from)}/${name}`, s.cwd), ...inc.map(x => norm(`${x}/${name}`, s.cwd)), norm(`/usr/include/${name}`)];
-      // This documented best-effort fallback intentionally continues after the optional operation fails.
-      //@cg-expect-warning
-      for (const p of q) try { return { src: s.read(p), file: p }; } catch { /* Search paths are meant to miss. */ }
-      throw new Error(`include not found: ${name}`);
-    };
-    const z = new Asm(load, { debug, defs, arch }).run(src, file === "-" ? "<stdin>" : norm(file, s.cwd));
+    const file = indexedValue(a, 0, "-"), src = file === "-" ? await s.input() : s.read(file);
+    const load = (name: string, from: string) => loadInclude(s, inc, name, from);
+    const z = this.toolchain.assemble({ operations: s.k.operations, include: load, source: src, file: file === "-" ? "<stdin>" : norm(file, s.cwd), debug, defs, arch });
     for (const w of z.warn) await s.err(`as: warning: ${w}\n`);
     const b = codec.pack(z.obj); if (out === "-") await s.out(b); else put(s, out, b, 0o644);
     if (list) s.write(list, z.list);
@@ -89,13 +127,13 @@ default: { i++; }
 
 // Distinct commands deliberately implement the shared App contract.
 export class LdApp extends ToolApp {
-  constructor() { super("ld", "Link Thistle objects into a native executable.", "ld [-e symbol] [-o file] [--Map file] [--image-base n] [--memory n] object ..."); }
+  constructor(private readonly toolchain: Toolchain) { super("ld", "Link Thistle objects into a native executable.", "ld [-e symbol] [-o file] [--Map file] [--image-base n] [--memory n] object ..."); }
   override async run(s: Sys, av: string[]): Promise<number> {
     // Collect linker options before resolving input objects so missing option values fail before an executable is emitted.
     const a = [...av], files: string[] = [];
     let out = "a.txe", entry = "_start", map = "", base: number | null = null, mem: number | null = null;
     for (let i = 0; i < a.length;) {
-      const x = requireValue(a[i] ?? null, "src/apps/asm.ts:68");
+      const x = requireValue(indexedValue(a, i), "src/apps/asm.ts:68");
       switch (true) {
 case !!(x === "-o"): { out = this.val(a, i, "-o");
 break; }
@@ -118,10 +156,10 @@ default: {  files.push(x); i++;  }
       const x = await readBinary(s, p);
       os.push(x instanceof Obj ? x : bad("ENOEXEC", `${p}: not a relocatable object`));
     }
-    const opt: { entry: string; names: string[]; base: number | null; mem: number | null } = {"base": null, "mem": null, entry, names: files };
+    const opt: LinkRequest = { objects: os, base: null, mem: null, entry, names: files };
     if (base !== null) { ensure(!(!Number.isSafeInteger(base) || base < 0), () => bad("EINVAL", "ld: bad image base")); opt.base = base; }
     if (mem !== null) { ensure(!(!Number.isSafeInteger(mem) || mem < 0), () => bad("EINVAL", "ld: bad memory size")); opt.mem = mem; }
-    const z = new Link().run(os, opt), b = codec.pack(z.exe); if (out === "-") await s.out(b); else put(s, out, b, 0o755);
+    const z = this.toolchain.link(opt), b = codec.pack(z.exe); if (out === "-") await s.out(b); else put(s, out, b, 0o755);
     if (map) s.write(map, z.map); return 0;
   }
 }
@@ -134,16 +172,16 @@ export class Elf2ThxApp extends ToolApp {
     let out = "a.thx";
     for (let i = 0; i < a.length;) {
       switch (true) {
-case !!((a[i] ?? null) === "-o"): { out = this.val(a, i, "-o");
+case !!((indexedValue(a, i)) === "-o"): { out = this.val(a, i, "-o");
 break; }
-case !!(requireValue(a[i] ?? null, "src/apps/asm.ts:94").startsWith("-")): { bad("EINVAL", `elf2thx: unknown option ${(a[i] ?? null)}`);
+case !!(requireValue(indexedValue(a, i), "src/apps/asm.ts:94").startsWith("-")): { bad("EINVAL", `elf2thx: unknown option ${(indexedValue(a, i))}`);
 break; }
 default: { i++; }
 }
     }
     if (a.length !== 1) bad("EINVAL", "elf2thx: one input ELF is required");
-    const input = requireValue(a[0] ?? null, "elf2thx input");
-    const result = elf.parse(s.readb(input), input), x = result.exe;
+    const input = requireValue(firstArgument(a), "elf2thx input");
+    const result = elfParser.parse(s.readb(input), input), x = result.exe;
     if (x === null) return bad("ENOEXEC", result.message ?? "invalid ELF executable");
     const b = codec.pack(x);
     if (out === "-") await s.out(b); else put(s, out, b, 0o755);
@@ -154,7 +192,7 @@ default: { i++; }
 export class DisApp extends ToolApp {
   constructor(name = "dis") { super(name, "Inspect and disassemble Thistle objects and executables.", `${name} [-hdr] file ...`); }
   override async run(s: Sys, av: string[]): Promise<number> {
-    const a = [...av], f = (withValue((a[0] ?? null) ?? null, value => value.startsWith("-")) ?? null) ? requireValue(a.shift() ?? null, "src/apps/asm.ts:110").slice(1) : "d";
+    const a = [...av], f = (withValue((firstArgument(a)), value => value.startsWith("-"))) ? requireValue(takeArgument(a), "src/apps/asm.ts:110").slice(1) : "d";
     if (!a.length) bad("EINVAL", `${this.name}: no input files`);
     for (const p of a) {
       const x = await readBinary(s, p); await s.out(`\n${p}: ${x.machine} ${x.kind === "obj" ? "relocatable object" : "executable"}\n`);
@@ -174,7 +212,7 @@ export class DisApp extends ToolApp {
       for (const z of sy.filter(v => (x instanceof Exe ? v.val - q.addr : v.val) === at)) await s.out(`\n${hex(pc)} <${z.name}>:\n`);
       const b = q.data.slice(at, at + iz);
       const relocation = rel.findIndex(v => v.off >= at && v.off < at + iz);
-      const r = relocation < 0 ? null : requireValue(rel[relocation] ?? null, "disassembly relocation");
+      const r = relocation < 0 ? null : requireValue(indexedValue(rel, relocation), "disassembly relocation");
       const ins = x.machine === "thistle64" ? text64(decode64(q.data, at), BigInt(pc)) : text(decode(q.data, at), pc);
       await s.out(` ${hex(pc)}: ${[...b].map(v => v.toString(16).padStart(2, "0")).join(" ")}  ${ins}${r ? ` ; ${r.type} ${r.sym}${this.add(r)}` : ""}\n`);
     }
@@ -189,7 +227,7 @@ export class ObjdumpApp extends DisApp { constructor() { super("objdump"); } }
 export class NmApp extends ToolApp {
   constructor() { super("nm", "List symbols in Thistle objects and executables.", "nm [-gun] file ..."); }
   override async run(s: Sys, av: string[]): Promise<number> {
-    const a = [...av], fl = (withValue((a[0] ?? null) ?? null, value => value.startsWith("-")) ?? null) ? requireValue(a.shift() ?? null, "src/apps/asm.ts:143").slice(1) : "";
+    const a = [...av], fl = (withValue((firstArgument(a)), value => value.startsWith("-"))) ? requireValue(takeArgument(a), "src/apps/asm.ts:143").slice(1) : "";
     for (const p of a) {
       if (a.length > 1) await s.out(`\n${p}:\n`);
       const image = await readBinary(s, p);

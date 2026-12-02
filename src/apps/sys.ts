@@ -1,15 +1,17 @@
+import { argumentPrefix, firstArgument, takeArgument } from "../core/arguments.js";
 import { ensure } from "../../thistle/src/core/err.js";
 import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { indexedValue, requireValue } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
-import { bad } from "../../thistle/src/core/err.js";
+import { bad, recover, recoverAsync } from "../../thistle/src/core/err.js";
 import { dec } from "../../thistle/src/io/stream.js";
 import { size } from "./util.js";
+import { whichCommand } from "./which.js";
 import { Shell } from "../sh/shell.js";
+import { hostedShellRuntime } from "../sh/hosted-runtime.js";
 import { LineEditor } from "../sh/editor.js";
 import type { Tty } from "../../thistle/src/io/tty.js";
-import { Exe, codec, isExe, isObj } from "../../thistle/thistle-asm/fmt.js";
 
 export class TrueApp extends App {
   constructor() { super("true", "Return a successful exit status."); }
@@ -25,8 +27,8 @@ export class Env extends App {
   constructor() { super("env", "Print an environment or run with modified values.", "env [NAME=value ...] [command [arg ...]]"); }
   override async run(s: Sys, a: string[]): Promise<number> {
     const e = s.env() as Map<string, string>;
-    while ((withValue((a[0] ?? null) ?? null, value => value.includes("=")) ?? null)) { const x = requireValue(a.shift() ?? null, "src/apps/sys.ts:25"); const i = x.indexOf("="); e.set(x.slice(0, i), x.slice(i + 1)); }
-    if (a.length) { const p = s.start(requireValue(a[0] ?? null, "src/apps/sys.ts:26"), a.slice(1), {"io": null, "fds": null, "pgid": null, "cwd": null,  env: e }); return s.wait(p.pid); }
+    while ((withValue((firstArgument(a)), value => value.includes("=")))) { const x = requireValue(takeArgument(a), "src/apps/sys.ts:25"); const i = x.indexOf("="); e.set(x.slice(0, i), x.slice(i + 1)); }
+    if (a.length) { const p = s.start(requireValue(firstArgument(a), "src/apps/sys.ts:26"), a.slice(1), {"io": null, "fds": null, "pgid": null, "cwd": null,  env: e }); return s.wait(p.pid); }
     for (const [k, v] of [...e].sort()) await s.out(`${k}=${v}\n`);
     return 0;
   }
@@ -74,7 +76,7 @@ export class DateApp extends App {
   //@cg-expect-warning
   override async run(s: Sys, a: string[]): Promise<number> {
     const d = new Date(), utc = a.includes("-u"), format = a.findIndex(x => x.startsWith("+"));
-    const f = format < 0 ? null : requireValue(a[format] ?? null, "date format");
+    const f = format < 0 ? null : requireValue(indexedValue(a, format), "date format");
     if (!f) { await s.out((utc ? d.toUTCString() : d.toString()) + "\n"); return 0; }
     const g = (k: string): number => {
       switch (k) {
@@ -98,7 +100,7 @@ export class Uptime extends App {
 
 export class Hostname extends App {
   constructor() { super("hostname", "Get or set the kernel host name.", "hostname [name]"); }
-  override async run(s: Sys, a: string[]): Promise<number> { if ((a[0] ?? null)) { ensure(!(s.euid), () => bad("EPERM", "hostname")); s.k.host = requireValue(a[0] ?? null, "hostname"); s.setenv("HOSTNAME", (requireValue(a[0] ?? null, "src/apps/sys.ts:87") ?? null)); } else await s.out(s.k.host + "\n"); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { if ((firstArgument(a))) { ensure(!(s.euid), () => bad("EPERM", "hostname")); s.k.host = requireValue(firstArgument(a), "hostname"); s.setenv("HOSTNAME", (requireValue(firstArgument(a), "src/apps/sys.ts:87"))); } else await s.out(s.k.host + "\n"); return 0; }
 }
 
 export class Dmesg extends App {
@@ -126,9 +128,16 @@ export class Clear extends App {
   override async run(s: Sys): Promise<number> { await s.out("\x1b[3J\x1b[2J\x1b[H"); return 0; }
 }
 
+async function writeWhich(s: Sys, name: string): Promise<number> {
+  await s.out(s.which(name) + "\n");
+  return 0;
+}
+
 export class Which extends App {
   constructor() { super("which", "Locate commands in PATH.", "which command ..."); }
-  override async run(s: Sys, a: string[]): Promise<number> { let n = 0; for (const x of a) { try { await s.out(s.which(x) + "\n"); } catch { n = 1; } } return n; }
+  override async run(s: Sys, a: string[]): Promise<number> {
+    return whichCommand(a, name => recoverAsync(() => writeWhich(s, name), () => 1));
+  }
 }
 
 export class Help extends App {
@@ -136,7 +145,7 @@ export class Help extends App {
   override async run(s: Sys, a: string[]): Promise<number> {
     // Shell input is consumed in the selected script or interactive-session mode.
     //@cg-expect-warning
-    if ((a[0] ?? null)) { const apps = s.apps(), index = apps.findIndex(v => v.name === (a[0] ?? null)); if (index < 0) return 1; const x = requireValue(apps[index] ?? null, "help command"); await s.out(`${x.name}: ${x.desc}\nusage: ${x.use}\n`); return 0; }
+    if ((firstArgument(a))) { const apps = s.apps(), index = apps.findIndex(v => v.name === (firstArgument(a))); if (index < 0) return 1; const x = requireValue(indexedValue(apps, index), "help command"); await s.out(`${x.name}: ${x.desc}\nusage: ${x.use}\n`); return 0; }
     await s.out("mikuOS userland commands:\n\n");
     const q = s.apps();
     for (let i = 0; i < q.length; i += 3) await s.out(q.slice(i, i + 3).map(x => x.name.padEnd(12)).join("") + "\n");
@@ -145,45 +154,24 @@ export class Help extends App {
   }
 }
 
-export class FileApp extends App {
-  constructor() { super("file", "Identify executable and data formats.", "file path ..."); }
-  // App.run is the required polymorphic command entry point, including stateless commands.
-  //@cg-expect-warning
-  override async run(s: Sys, a: string[]): Promise<number> {
-    for (const p of a) {
-      const st = s.stat(p, false); let k: string = st.kind;
-      if (st.kind === "file") { const b = s.readb(p); const x = dec(b.slice(0, 80)); switch (true) {
-case !!((b[0] ?? null) === 0 && (b[1] ?? null) === 0x61 && (b[2] ?? null) === 0x73 && (b[3] ?? null) === 0x6d): { k = "WebAssembly binary module";
-break; }
-case !!(isExe(b) || isObj(b)): {  const q = codec.unpack(b); k = `Thistle ${q.machine}${q instanceof Exe ? ` ${q.isa}` : ""} ${isExe(b) ? "native executable" : "relocatable object"}`;
-break; }
-default: { k = x.startsWith("#!") ? `script, ${(x.split("\n")[0] ?? null)}` : b.every(v => v === 9 || v === 10 || v === 13 || v >= 32 && v < 127) ? "UTF-8 text" : "data"; }
-} }
-      await s.out(`${p}: ${k}\n`);
-    }
-    return a.length ? 0 : 1;
-  }
-}
 
 export class Thsh extends App {
   constructor(name = "thsh") { super(name, "Run the Thistle command shell.", `${name} [-c command] [script [arg ...]]`); }
   // App.run is the required polymorphic command entry point, including stateless commands.
   //@cg-expect-warning
   override async run(s: Sys, a: string[]): Promise<number> {
-    const sh = new Shell(s);
-    if ((a[0] ?? null) === "-c") return sh.run(a.slice(1).join(" "), false);
-    if ((a[0] ?? null)) {
-      const p = requireValue(a.shift() ?? null, "src/apps/sys.ts:154");
+    const sh = new Shell(hostedShellRuntime(s));
+    if ((firstArgument(a)) === "-c") return sh.run(a.slice(1).join(" "), false);
+    if ((firstArgument(a))) {
+      const p = requireValue(takeArgument(a), "src/apps/sys.ts:154");
       s.setenv("0", p); s.setenv("#", String(a.length)); s.setenv("*", a.join(" ")); a.forEach((x, i) => s.setenv(String(i + 1), x));
-      const q = s.read(p).split("\n");
-      ((withValue((q[0] ?? null) ?? null, value => value.startsWith("#!")) ?? null)) && (q.shift() ?? null);
-      return sh.run(q.join("\n"), false);
+      return sh.run(s.read(p).replace(/^#![^\n]*(?:\n|$)/, ""), false);
     }
     sh.ensureUserState(true);
 
     const tty = withValue((
-      withValue((s.p.fds.get(0) ?? null) ?? null, value => value.input) as { tty: Tty | null } | null
-    ) ?? null, value => value.tty);
+      withValue((s.p.fds.get(0)), value => value.input) as { tty: Tty | null } | null
+    ), value => value.tty);
 
     /*
      * A login shell launched by su(1) runs inside the guest process, so it
@@ -240,7 +228,7 @@ export class Thsh extends App {
         editor.key(input);
 
         while (commands.length) {
-          const command = requireValue(commands.shift() ?? null, "src/apps/sys.ts:218");
+          const command = requireValue(takeArgument(commands), "src/apps/sys.ts:218");
 
           /*
            * Child programmes receive the ordinary inherited terminal
@@ -269,26 +257,31 @@ export class Thsh extends App {
 
 const truth = (s: Sys, a: string[]): boolean => {
   if (!a.length) return false;
-  if ((a[0] ?? null) === "!") return !truth(s, a.slice(1));
-  if (a.length === 1) return !!(a[0] ?? null);
-  if ((a[0] ?? null) === "-e") { try { s.stat(requireValue(a[1] ?? null, "src/apps/sys.ts:249")); return true; } catch { return false; } }
-  if ((a[0] ?? null) === "-f" || (a[0] ?? null) === "-d") { try { return s.stat(requireValue(a[1] ?? null, "src/apps/sys.ts:250")).kind === ((a[0] ?? null) === "-f" ? "file" : "dir"); } catch { return false; } }
-  if ((a[0] ?? null) === "-r" || (a[0] ?? null) === "-w" || (a[0] ?? null) === "-x") { try { const m = s.stat(requireValue(a[1] ?? null, "src/apps/sys.ts:251")).mode; return !!(m & ((a[0] ?? null) === "-r" ? 0o444 : (a[0] ?? null) === "-w" ? 0o222 : 0o111)); } catch { return false; } }
-  if (a.length === 2 && ((a[0] ?? null) === "-n" || (a[0] ?? null) === "-z")) return (a[0] ?? null) === "-n" ? !!(a[1] ?? null) : !(a[1] ?? null);
-  if (["=", "==", "!="].includes(a[1] ?? "")) return (a[1] ?? null) === "!=" ? (a[0] ?? null) !== (a[2] ?? null) : (a[0] ?? null) === (a[2] ?? null);
-  if (["-eq", "-ne", "-lt", "-le", "-gt", "-ge"].includes(a[1] ?? "")) { const x = Number((a[0] ?? null)), y = Number((a[2] ?? null)); return (a[1] ?? null) === "-eq" ? x === y : (a[1] ?? null) === "-ne" ? x !== y : (a[1] ?? null) === "-lt" ? x < y : (a[1] ?? null) === "-le" ? x <= y : (a[1] ?? null) === "-gt" ? x > y : x >= y; }
+  // Unary and binary forms share a bounded, explicitly nullable operand prefix.
+  const [first, second, third] = argumentPrefix(a);
+  if (first === "!") return !truth(s, a.slice(1));
+  if (a.length === 1) return !!first;
+  if (first === "-e") return recover(s.k.operations, () => { s.stat(requireValue(second, "src/apps/sys.ts:249")); return true; }, () => false);
+  if (first === "-f" || first === "-d") return recover(s.k.operations, () => s.stat(requireValue(second, "src/apps/sys.ts:250")).kind === (first === "-f" ? "file" : "dir"), () => false);
+  if (first === "-r" || first === "-w" || first === "-x") return recover(s.k.operations, () => {
+    const m = s.stat(requireValue(second, "src/apps/sys.ts:251")).mode;
+    return !!(m & (first === "-r" ? 0o444 : first === "-w" ? 0o222 : 0o111));
+  }, () => false);
+  if (a.length === 2 && (first === "-n" || first === "-z")) return first === "-n" ? !!second : !second;
+  if (["=", "==", "!="].includes(second ?? "")) return second === "!=" ? first !== third : first === third;
+  if (["-eq", "-ne", "-lt", "-le", "-gt", "-ge"].includes(second ?? "")) { const x = Number(first), y = Number(third); return second === "-eq" ? x === y : second === "-ne" ? x !== y : second === "-lt" ? x < y : second === "-le" ? x <= y : second === "-gt" ? x > y : x >= y; }
   return false;
 };
 
 export class TestApp extends App {
   constructor(name = "test") { super(name, "Evaluate file, string and integer expressions.", `${name} expression`); }
-  override async run(s: Sys, a: string[]): Promise<number> { if (this.name === "[" && (a.at(-1) ?? null) === "]") a.pop(); return truth(s, a) ? 0 : 1; }
+  override async run(s: Sys, a: string[]): Promise<number> { if (this.name === "[" && indexedValue(a, a.length - 1) === "]") a.pop(); return truth(s, a) ? 0 : 1; }
 }
 
 export class Expr extends App {
   constructor() { super("expr", "Evaluate a simple integer or string expression.", "expr value operator value"); }
   override async run(s: Sys, a: string[]): Promise<number> {
-    if (a.length === 1) { await s.out((a[0] ?? null) + "\n"); return (a[0] ?? null) === "0" || !(a[0] ?? null) ? 1 : 0; }
+    if (a.length === 1) { await s.out((firstArgument(a)) + "\n"); return (firstArgument(a)) === "0" || !(firstArgument(a)) ? 1 : 0; }
     if (a.length !== 3) bad("EINVAL", "expr: three terms required");
     const [x, op, y] = a as [string, string, string]; let z: string | number;
     if (["+", "-", "*", "/", "%"].includes(op)) { const l = Number(x), r = Number(y); ensure(!(!Number.isFinite(l) || !Number.isFinite(r) || ((op === "/" || op === "%") && !r)), () => bad("EINVAL", "arithmetic")); z = op === "+" ? l + r : op === "-" ? l - r : op === "*" ? l * r : op === "/" ? Math.trunc(l / r) : l % r; }

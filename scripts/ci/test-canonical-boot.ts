@@ -9,7 +9,10 @@ let output = "";
 const terminal = new Terminal({ cols: 100, rows: 30,
   data(_terminal, bytes) { output += new TextDecoder().decode(bytes); },
 });
-const child = spawn([process.execPath, "mikuos.ts", "--kernel=thistle", "--root", root], { terminal });
+const argv = process.argv.includes("--native")
+  ? [process.execPath, "src/main/native-cli.ts"]
+  : [process.execPath, "mikuos.ts", "--kernel=thistle", "--root", root];
+const child = spawn(argv, { terminal });
 const plain = (): string => output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replaceAll("\r", "");
 const waitFor = async (pattern: RegExp): Promise<string> => {
   const deadline = Date.now() + 120000;
@@ -24,7 +27,9 @@ const waitFor = async (pattern: RegExp): Promise<string> => {
 const command = async (line: string, result: RegExp): Promise<string> => {
   output = "";
   terminal.write(line + "\r");
-  return waitFor(result);
+  const completed = await waitFor(/\nroot@mikuos:[^\n]*# $/);
+  assert.match(completed, result, "Command did not produce its required output: " + line);
+  return completed;
 };
 try {
   const boot = await waitFor(/root@mikuos:[^\n]*# $/);

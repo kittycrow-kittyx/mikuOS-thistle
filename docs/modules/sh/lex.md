@@ -2,4 +2,6 @@
 
 The shell lexer expands quoted words, parameters and command substitutions into tokens before parsing pipelines and redirections. It keeps operator boundaries and source positions so incomplete input can be continued without silently changing quoting.
 
-Public names: `Word`, `Tok`, `Gate`, `RMode`, `Redir`, `Cmd`, `Unit`, `Raw`, `expandHereDoc`, `split`, `lex`, `parse`.
+Public names: `Word`, `Tok`, `Gate`, `RMode`, `Redir`, `Cmd`, `Unit`, `Raw`, `HereDocExpansion`, `expandHereDoc`, `split`, `lex`, `parse`.
+
+`expandHereDoc` returns expanded text or a syntax-error message. The shell reports failures with status 2 before executing the affected command.

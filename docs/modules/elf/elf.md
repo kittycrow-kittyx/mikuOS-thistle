@@ -1,7 +1,5 @@
 # elf/elf
 
-The ELF reader validates compatible static executable headers and loadable segments before constructing a THX executable. ISA, bounds and mapping checks still apply; reading an ELF file does not provide an arbitrary foreign syscall ABI.
+The hosted ELF compatibility API wraps the [runtime parser](parser.md). It preserves the existing throwing `Elf.run` API for host callers and re-exports the shared format check and result type.
 
 Public names: `ElfErr`, `ElfResult`, `isElf`, `Elf`, `elf`.
-
-`Elf.parse` returns an executable or a validation message. The guest importer uses that result directly; file-read failures retain their original kernel error. `Elf.run` preserves the throwing API used by existing host callers.

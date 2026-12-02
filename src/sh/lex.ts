@@ -1,7 +1,4 @@
-import { ensure } from "../../thistle/src/core/err.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
-import { bad } from "../../thistle/src/core/err.js";
+import { ensure, withValue, indexedValue, requireValue, bad, mappedValue } from "../../thistle/src/core/err.js";
 
 export interface Word { v: string; q: boolean; }
 export interface Tok extends Word { op: boolean; }
@@ -27,18 +24,18 @@ const sub = (s: string, at: number, env: Map<string, string>, pid: number, last:
   if (c === "?") return [String(last), at + 2];
   if (c === "$") return [String(pid), at + 2];
   if (c === "!") return [bg ? String(bg) : "", at + 2];
-  if (c === "#") return [env.get("#") ?? "0", at + 2];
-  if (c === "*" || c === "@") return [env.get("*") ?? "", at + 2];
-  if (c && /[0-9]/.test(c)) return [env.get(c) ?? "", at + 2];
+  if (c === "#") return [mappedValue(env, "#", "0"), at + 2];
+  if (c === "*" || c === "@") return [mappedValue(env, "*", ""), at + 2];
+  if (c && /[0-9]/.test(c)) return [mappedValue(env, c, ""), at + 2];
   if (c === "{") {
     const z = s.indexOf("}", at + 2);
     ensure(!(z < 0), () => bad("EINVAL", "unclosed variable expansion"));
     const k = s.slice(at + 2, z);
-    return [env.get(k) ?? "", z + 1];
+    return [mappedValue(env, k, ""), z + 1];
   }
   const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(at + 1));
   if (!m) return ["$", at + 1];
-  return [env.get(m[0]) ?? "", at + 1 + m[0].length];
+  return [mappedValue(env, m[0], ""), at + 1 + m[0].length];
 };
 
 type ArithmeticToken = {
@@ -62,13 +59,10 @@ const arithmeticNumber = (
   name: string,
   env: Map<string, string>,
 ): bigint => {
-  const raw = (withValue((env.get(name) ?? null) ?? null, value => value.trim()) ?? null) || "0";
+  const raw = (withValue((mappedValue(env, name)), value => value.trim())) || "0";
 
-  try {
-    return BigInt(raw);
-  } catch {
-    return 0n;
-  }
+  const valid = /^(?:[+-]?[0-9]+|0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+)$/.test(raw);
+  return valid ? BigInt(raw) : 0n;
 };
 
 /** Consume one numeric or identifier alphabet without advancing past its token. */
@@ -78,7 +72,7 @@ const arithmeticWordEnd = (src: string, start: number, alphabet: RegExp): number
   return at;
 };
 
-const arithmeticAtom = (src: string, start: number): [ArithmeticToken, number] => {
+const arithmeticAtom = (src: string, start: number): [ArithmeticToken | null, number] => {
   const c = src.charAt(start);
   if (/[0-9]/.test(c)) {
     const hex = c === "0" && /[xX]/.test(src.charAt(start + 1));
@@ -89,197 +83,143 @@ const arithmeticAtom = (src: string, start: number): [ArithmeticToken, number] =
     const end = arithmeticWordEnd(src, start + 1, /[A-Za-z0-9_]/);
     return [{ kind: "name", value: src.slice(start, end) }, end];
   }
-  const index = arithmeticOperators.findIndex(value => src.startsWith(value, start));
-  if (index < 0) throw new Error(`invalid arithmetic token near ${JSON.stringify(src.slice(start))}`);
-  const operator = requireValue(arithmeticOperators[index] ?? null, "arithmetic operator");
-  return [{ kind: "operator", value: operator }, start + operator.length];
+  for (const operator of arithmeticOperators) {
+    if (src.startsWith(operator, start)) {
+      return [{ kind: "operator", value: operator }, start + operator.length];
+    }
+  }
+  return [null, start];
 };
 
-const arithmeticTokens = (src: string): ArithmeticToken[] => {
+interface ArithmeticTokens {
+  tokens: ArithmeticToken[];
+  error: string | null;
+}
+
+const arithmeticTokens = (src: string): ArithmeticTokens => {
   const tokens: ArithmeticToken[] = [];
   for (let at = 0; at < src.length;) {
     if (/\s/.test(src.charAt(at))) { at++; continue; }
     const [token, end] = arithmeticAtom(src, at);
+    if (token === null) return { tokens, error: `invalid arithmetic token near ${JSON.stringify(src.slice(at))}` };
     tokens.push(token);
     at = end;
   }
   tokens.push({ kind: "end", value: "" });
-  return tokens;
+  return { tokens, error: null };
 };
 
-const evaluateArithmetic = (
-  src: string,
-  env: Map<string, string>,
-): string => {
-  const tokens = arithmeticTokens(src);
+interface ArithmeticValue {
+  value: bigint;
+  error: string | null;
+}
+
+export interface HereDocExpansion {
+  value: string;
+  error: string | null;
+}
+
+interface ParenthesisedExpansion extends HereDocExpansion {
+  next: number;
+  command: boolean;
+}
+
+const arithmeticSuccess = (value: bigint): ArithmeticValue => ({ value: BigInt.asIntN(64, value), error: null });
+const arithmeticFailure = (error: string): ArithmeticValue => ({ value: 0n, error });
+
+const evaluateArithmetic = (src: string, env: Map<string, string>): HereDocExpansion => {
+  const parsed = arithmeticTokens(src);
+  if (parsed.error !== null) return { value: "", error: parsed.error };
+  const tokens = parsed.tokens;
   let at = 0;
 
-  const current = (): ArithmeticToken => requireValue(tokens[at] ?? null, "src/sh/lex.ts:174");
+  const current = (): ArithmeticToken => requireValue(indexedValue(tokens, at), "arithmetic token");
+  const take = (): ArithmeticToken => requireValue(indexedValue(tokens, at++), "arithmetic token");
 
-  const take = (): ArithmeticToken => requireValue(tokens[at++] ?? null, "src/sh/lex.ts:176");
-
-  const signed = (value: bigint): bigint =>
-    BigInt.asIntN(64, value);
-
-  const primary = (): bigint => {
-    const token = take();
-
-    if (token.kind === "number") {
-      return signed(BigInt(token.value));
-    }
-
-    if (token.kind === "name") {
-      return signed(arithmeticNumber(token.value, env));
-    }
-
-    if (
-      token.kind === "operator" &&
-      token.value === "("
-    ) {
-      const value = expression(1);
-      const close = take();
-
-      ensure(!(close.kind !== "operator" ||
-        close.value !== ")"), () => { throw new Error("missing ')' in arithmetic expansion"); });
-
-      return value;
-    }
-
-    if (
-      token.kind === "operator" &&
-      ["+", "-", "!", "~"].includes(token.value)
-    ) {
-      const value = primary();
-
-      switch (token.value) {
-        case "+":
-          return value;
-
-        case "-":
-          return signed(-value);
-
-        case "!":
-          return value === 0n ? 1n : 0n;
-
-        case "~":
-          return signed(~value);
-      }
-    }
-
-    throw new Error("expected arithmetic value");
+  const group = (): ArithmeticValue => {
+    const result = expression(1);
+    if (result.error !== null) return result;
+    const close = take();
+    return close.kind === "operator" && close.value === ")"
+      ? result : arithmeticFailure("missing ')' in arithmetic expansion");
   };
 
-  const apply = (
-    operator: string,
-    left: bigint,
-    right: bigint,
-  ): bigint => {
+  const unary = (operator: string): ArithmeticValue => {
+    if (operator === "(") return group();
+    if (!["+", "-", "!", "~"].includes(operator)) return arithmeticFailure("expected arithmetic value");
+    const result = primary();
+    if (result.error !== null) return result;
     switch (operator) {
-      case "||":
-        return left !== 0n || right !== 0n ? 1n : 0n;
-
-      case "&&":
-        return left !== 0n && right !== 0n ? 1n : 0n;
-
-      case "|":
-        return signed(left | right);
-
-      case "^":
-        return signed(left ^ right);
-
-      case "&":
-        return signed(left & right);
-
-      case "==":
-        return left === right ? 1n : 0n;
-
-      case "!=":
-        return left !== right ? 1n : 0n;
-
-      case "<":
-        return left < right ? 1n : 0n;
-
-      case "<=":
-        return left <= right ? 1n : 0n;
-
-      case ">":
-        return left > right ? 1n : 0n;
-
-      case ">=":
-        return left >= right ? 1n : 0n;
-
-      case "<<":
-        return signed(left << BigInt.asUintN(6, right));
-
-      case ">>":
-        return signed(left >> BigInt.asUintN(6, right));
-
-      case "+":
-        return signed(left + right);
-
-      case "-":
-        return signed(left - right);
-
-      case "*":
-        return signed(left * right);
-
-      case "/":
-        if (right === 0n) {
-          throw new Error("division by zero");
-        }
-
-        return signed(left / right);
-
-      case "%":
-        if (right === 0n) {
-          throw new Error("division by zero");
-        }
-
-        return signed(left % right);
+      case "+": return result;
+      case "-": return arithmeticSuccess(-result.value);
+      case "!": return arithmeticSuccess(result.value === 0n ? 1n : 0n);
+      case "~": return arithmeticSuccess(~result.value);
+      default: return arithmeticFailure("expected arithmetic value");
     }
-
-    throw new Error(`unsupported arithmetic operator ${operator}`);
   };
 
-  const expression = (minimum: number): bigint => {
-    let left = primary();
+  const primary = (): ArithmeticValue => {
+    const token = take();
+    switch (token.kind) {
+      case "number": return arithmeticSuccess(BigInt(token.value));
+      case "name": return arithmeticSuccess(arithmeticNumber(token.value, env));
+      case "operator": return unary(token.value);
+      default: return arithmeticFailure("expected arithmetic value");
+    }
+  };
 
+  const apply = (operator: string, left: bigint, right: bigint): ArithmeticValue => {
+    switch (operator) {
+      case "||": return arithmeticSuccess(left !== 0n || right !== 0n ? 1n : 0n);
+      case "&&": return arithmeticSuccess(left !== 0n && right !== 0n ? 1n : 0n);
+      case "|": return arithmeticSuccess(left | right);
+      case "^": return arithmeticSuccess(left ^ right);
+      case "&": return arithmeticSuccess(left & right);
+      case "==": return arithmeticSuccess(left === right ? 1n : 0n);
+      case "!=": return arithmeticSuccess(left !== right ? 1n : 0n);
+      case "<": return arithmeticSuccess(left < right ? 1n : 0n);
+      case "<=": return arithmeticSuccess(left <= right ? 1n : 0n);
+      case ">": return arithmeticSuccess(left > right ? 1n : 0n);
+      case ">=": return arithmeticSuccess(left >= right ? 1n : 0n);
+      case "<<": return arithmeticSuccess(left << BigInt.asUintN(6, right));
+      case ">>": return arithmeticSuccess(left >> BigInt.asUintN(6, right));
+      case "+": return arithmeticSuccess(left + right);
+      case "-": return arithmeticSuccess(left - right);
+      case "*": return arithmeticSuccess(left * right);
+      case "/": return right === 0n ? arithmeticFailure("division by zero") : arithmeticSuccess(left / right);
+      case "%": return right === 0n ? arithmeticFailure("division by zero") : arithmeticSuccess(left % right);
+      default: return arithmeticFailure(`unsupported arithmetic operator ${operator}`);
+    }
+  };
+
+  const expression = (minimum: number): ArithmeticValue => {
+    let left = primary();
+    if (left.error !== null) return left;
     for (;;) {
       const token = current();
-
-      if (token.kind !== "operator") {
-        break;
-      }
-
-      if (!arithmeticPrecedence.has(token.value)) break;
-      const precedence = requireValue(arithmeticPrecedence.get(token.value) ?? null, "arithmetic precedence");
-      if (precedence < minimum) {
-        break;
-      }
-
+      if (token.kind !== "operator" || !arithmeticPrecedence.has(token.value)) break;
+      const precedence = requireValue(mappedValue(arithmeticPrecedence, token.value), "arithmetic precedence");
+      if (precedence < minimum) break;
       const operator = take().value;
       const right = expression(precedence + 1);
-
-      left = apply(operator, left, right);
+      if (right.error !== null) return right;
+      left = apply(operator, left.value, right.value);
+      if (left.error !== null) return left;
     }
-
     return left;
   };
 
   const result = expression(1);
-
-  if (current().kind !== "end") {
-    throw new Error("unexpected arithmetic input");
-  }
-
-  return signed(result).toString();
+  if (result.error !== null) return { value: "", error: result.error };
+  if (current().kind !== "end") return { value: "", error: "unexpected arithmetic input" };
+  return { value: result.value.toString(), error: null };
 };
 
 const arithmeticExpansion = (
   src: string,
   start: number,
   env: Map<string, string>,
-): [string, number] => {
+): ParenthesisedExpansion => {
   let depth = 0;
 
   for (let i = start + 3; i < src.length; i++) {
@@ -305,19 +245,17 @@ const arithmeticExpansion = (
 
     const expression = src.slice(start + 3, i);
 
-    return [
-      evaluateArithmetic(expression, env),
-      i + 2,
-    ];
+    const result = evaluateArithmetic(expression, env);
+    return { ...result, next: i + 2, command: false };
   }
 
-  throw new Error("unterminated arithmetic expansion");
+  return { value: "", error: "unterminated arithmetic expansion", next: start, command: false };
 };
 
 const commandExpansion = (
   src: string,
   start: number,
-): [string, number] => {
+): ParenthesisedExpansion => {
   let depth = 1;
   let quote: "'" | '"' | null = null;
   let quoteDepth = 0;
@@ -380,14 +318,17 @@ const commandExpansion = (
     depth--;
 
     if (depth === 0) {
-      return [
-        src.slice(start + 2, i),
-        i + 1,
-      ];
+      return { value: src.slice(start + 2, i), error: null, next: i + 1, command: true };
     }
   }
 
-  throw new Error("unterminated command substitution");
+  return { value: "", error: "unterminated command substitution", next: start, command: true };
+};
+
+const parenthesisedExpansion = (src: string, at: number, env: Map<string, string>): ParenthesisedExpansion | null => {
+  if (src.charAt(at) !== "$" || src.charAt(at + 1) !== "(") return null;
+  if (src.charAt(at + 2) === "(") return arithmeticExpansion(src, at, env);
+  return commandExpansion(src, at);
 };
 
 export const expandHereDoc = async (
@@ -397,7 +338,7 @@ export const expandHereDoc = async (
   last: number,
   bg: number,
   commandSubstitute: (command: string) => Promise<string>,
-): Promise<string> => {
+): Promise<HereDocExpansion> => {
   let out = "";
 
   for (let i = 0; i < src.length;) {
@@ -426,21 +367,11 @@ export const expandHereDoc = async (
       continue;
     }
 
-    if (
-      c === "$" &&
-      src.charAt(i + 1) === "(" &&
-      src.charAt(i + 2) === "("
-    ) {
-      const expanded = arithmeticExpansion(src, i, env);
-      out += expanded[0];
-      i = expanded[1];
-      continue;
-    }
-
-    if (c === "$" && src.charAt(i + 1) === "(") {
-      const expanded = commandExpansion(src, i);
-      out += await commandSubstitute(expanded[0]);
-      i = expanded[1];
+    const expanded = parenthesisedExpansion(src, i, env);
+    if (expanded !== null && expanded.error !== null) return { value: "", error: expanded.error };
+    if (expanded !== null) {
+      out += expanded.command ? await commandSubstitute(expanded.value) : expanded.value;
+      i = expanded.next;
       continue;
     }
 
@@ -455,7 +386,7 @@ export const expandHereDoc = async (
     i++;
   }
 
-  return out;
+  return { value: out, error: null };
 };
 
 // Split lists before expansion. Otherwise `export X=y; echo $X` would expand
@@ -504,7 +435,7 @@ export const lex = (src: string, env: Map<string, string>, pid: number, last: nu
   let i = 0;
   const push = (): void => {
     if (!hit) return;
-    if (!q && v.startsWith("~") && (v.length === 1 || v.charAt(1) === "/")) v = (env.get("HOME") ?? "/") + v.slice(1);
+    if (!q && v.startsWith("~") && (v.length === 1 || v.charAt(1) === "/")) v = (mappedValue(env, "HOME", "/")) + v.slice(1);
     out.push({ v, q, op: false });
     v = ""; q = false; hit = false;
   };
@@ -514,7 +445,7 @@ export const lex = (src: string, env: Map<string, string>, pid: number, last: nu
     if (/\s/.test(c)) { push(); i++; continue; }
     if (c === "#" && !hit) break;
     const index = ops.findIndex(x => src.startsWith(x, i));
-    const op = index < 0 ? null : requireValue(ops[index] ?? null, "shell operator");
+    const op = index < 0 ? null : requireValue(indexedValue(ops, index), "shell operator");
     if (op) { push(); out.push({ v: op, q: false, op: true }); i += op.length; continue; }
     if (c === "\\") {
       ensure(!(++i >= src.length), () => bad("EINVAL", "trailing escape"));
@@ -578,10 +509,10 @@ export const parse = (t: Tok[]): Unit[] => {
   };
 
   for (let i = 0; i < t.length; i++) {
-    const x = requireValue(t[i] ?? null, "src/sh/lex.ts:613");
+    const x = requireValue(indexedValue(t, i), "src/sh/lex.ts:613");
     if (!x.op) { cmd.words.push({ v: x.v, q: x.q }); continue; }
     if (["<<", "<<-", "<", ">", ">>", "2>", "2>>"].includes(x.v)) {
-      cmd.redir.push(readRedirection(x, t[++i] ?? null));
+      cmd.redir.push(readRedirection(x, indexedValue(t, ++i)));
       continue;
     }
     if (x.v === "|") { pcmd(); continue; }

@@ -1,14 +1,13 @@
-import { ensure } from "../../thistle/src/core/err.js";
-import { withValue } from "../../thistle/src/core/err.js";
-import { requireValue } from "../../thistle/src/core/err.js";
+import { fallbackValue, lastOr, popOr, indexOr, recover } from "../../thistle/src/core/err.js";
+import { firstArgument, takeArgument } from "../core/arguments.js";
+import { ensure, withValue, indexedValue, requireValue, bad, KErr } from "../../thistle/src/core/err.js";
 import { App } from "../../thistle/src/apps/base.js";
 import type { Sys } from "../../thistle/src/core/sys.js";
 import { Dir, fmtMode, norm, Reg, Sym } from "../../thistle/src/fs/vfs.js";
 import type { VNode } from "../../thistle/src/fs/vfs.js";
 import { cols, globRx, size } from "./util.js";
-import { bad, KErr } from "../../thistle/src/core/err.js";
 
-const base = (p: string): string => norm(p).split("/").filter(Boolean).at(-1) ?? "/";
+const base = (p: string): string => lastOr(norm(p).split("/").filter(Boolean), () => "/");
 const join = (a: string, b: string): string => a === "/" ? `/${b}` : `${a.replace(/\/$/, "")}/${b}`;
 
 // The upstream VFS exposes directory entries, so an existing destination
@@ -35,28 +34,43 @@ interface ListMode {
   recursive: boolean;
 }
 
-export class Ls extends App {
-  constructor() { super("ls", "List directory contents.", "ls [-alhR] [path ...]"); }
+export interface ListingEntry {
+  kind: "file" | "dir" | "link" | "char";
+  mode: number;
+  uid: number;
+  gid: number;
+  nlink: number;
+  size: number;
+  mt: number;
+  target: string | null;
+}
+export interface ListingPort {
+  readonly cwd: string;
+  out(value: string): Promise<number>;
+  entry(path: string): ListingEntry;
+  entries(path: string): Array<[string, ListingEntry]>;
+}
 
-  override async run(s: Sys, a: string[]): Promise<number> {
+export class DirectoryListing {
+  async run(s: ListingPort, a: string[]): Promise<number> {
     const fl = a.filter(x => /^-[^-]/.test(x)).join("");
     const mode: ListMode = { all: fl.includes("a"), long: fl.includes("l"), human: fl.includes("h"), recursive: fl.includes("R") };
     const ps = a.filter(x => !x.startsWith("-"));
     if (!ps.length) ps.push(".");
     for (let i = 0; i < ps.length; i++) {
-      await this.listOne(s, requireValue(ps[i] ?? null, "ls path"), ps.length > 1, mode);
+      await this.listOne(s, requireValue(indexedValue(ps, i), "ls path"), ps.length > 1, mode);
       if (i < ps.length - 1) await s.out("\n");
     }
     return 0;
   }
 
-  private async listOne(s: Sys, p: string, head: boolean, mode: ListMode): Promise<void> {
-    const st = s.stat(p, false);
-    if (st.kind !== "dir") { await s.out(this.row(s, base(p), s.node(p, false), mode.long, mode.human)); return; }
+  private async listOne(s: ListingPort, p: string, head: boolean, mode: ListMode): Promise<void> {
+    const st = s.entry(p);
+    if (st.kind !== "dir") { await s.out(this.row(base(p), st, mode.long, mode.human)); return; }
     if (head) await s.out(`${p}:\n`);
-    let entries = s.list(p);
+    let entries = s.entries(p);
     if (!mode.all) entries = entries.filter(([name]) => !name.startsWith("."));
-    if (mode.long) for (const [name, node] of entries) await s.out(this.row(s, name, node, true, mode.human));
+    if (mode.long) for (const [name, node] of entries) await s.out(this.row(name, node, true, mode.human));
     else await s.out(cols(entries.map(([name]) => name)));
     if (!mode.recursive) return;
     for (const [name, node] of entries) {
@@ -66,18 +80,34 @@ export class Ls extends App {
     }
   }
 
-  private row(s: Sys, n: string, v: VNode, long: boolean, hum: boolean): string {
+  private row(n: string, v: ListingEntry, long: boolean, hum: boolean): string {
     if (!long) return n + "\n";
-    const z = v instanceof Reg ? v.size : v instanceof Sym ? v.to.length : 0;
+    const z = v.size;
     const d = new Date(v.mt).toISOString().slice(0, 16).replace("T", " ");
-    const tail = v instanceof Sym ? ` -> ${v.to}` : "";
+    const tail = v.target !== null ? ` -> ${v.target}` : "";
     return `${fmtMode(v)} ${String(v.nlink).padStart(2)} ${String(v.uid).padStart(4)} ${String(v.gid).padStart(4)} ${(hum ? size(z) : String(z)).padStart(7)} ${d} ${n}${tail}\n`;
   }
 }
 
-async function printCat(s: Sys, text: string, line: number | null): Promise<number | null> {
+function listEntry(v: VNode): ListingEntry {
+  const target = v instanceof Sym ? v.to : null;
+  return { kind: v.kind, mode: v.mode, uid: v.uid, gid: v.gid, nlink: v.nlink, size: v instanceof Reg ? v.size : target?.length ?? 0, mt: v.mt, target };
+}
+
+export class Ls extends App {
+  constructor() { super("ls", "List directory contents.", "ls [-alhR] [path ...]"); }
+  override async run(s: Sys, a: string[]): Promise<number> {
+    return new DirectoryListing().run({
+      get cwd() { return s.cwd; }, out: value => s.out(value),
+      entry: path => listEntry(s.node(path, false)),
+      entries: path => s.list(path).map(([name, node]) => [name, listEntry(node)]),
+    }, a);
+  }
+}
+
+async function printCat(s: Pick<Sys, "out">, text: string, line: number | null): Promise<number | null> {
   if (line === null) { await s.out(text); return null; }
-  const lines = withValue(text.match(/.*(?:\n|$)/g) ?? null, value => value.filter(Boolean)) ?? [];
+  const lines = fallbackValue(withValue(text.match(/.*(?:\n|$)/g), value => value.filter(Boolean)), () => []);
   let next = line;
   for (const value of lines) await s.out(`${String(next++).padStart(6)}\t${value}`);
   return next;
@@ -87,7 +117,7 @@ export class Cat extends App {
   constructor() { super("cat", "Concatenate files to standard output.", "cat [-n] [file ...]"); }
   // App.run is the required polymorphic command entry point, including stateless commands.
   //@cg-expect-warning
-  override async run(s: Sys, a: string[]): Promise<number> {
+  override async run(s: Pick<Sys, "out" | "input" | "read" | "open" | "chk" | "fdr" | "close">, a: string[]): Promise<number> {
     const num = a.includes("-n");
     const ps = a.filter(x => x !== "-n");
     let line: number | null = num ? 1 : null;
@@ -128,7 +158,7 @@ export class Mkdir extends App {
   override async run(s: Sys, a: string[]): Promise<number> {
     const p = a.includes("-p");
     const mi = a.indexOf("-m");
-    const mode = mi >= 0 ? Number.parseInt(a[mi + 1] ?? "", 8) : 0o777;
+    const mode = mi >= 0 ? Number.parseInt(indexedValue(a, mi + 1, ""), 8) : 0o777;
     const ps = a.filter((x, i) => x !== "-p" && x !== "-m" && !(mi >= 0 && i === mi + 1));
     if (!ps.length || !Number.isFinite(mode)) bad("EINVAL", "mkdir arguments");
     for (const x of ps) {
@@ -170,14 +200,8 @@ export class Rm extends App {
         remove(p);
         return;
       }
-      try {
-        remove(p);
-      }
-      // rm -f intentionally ignores errors at each recursion level and continues with siblings.
-      //@cg-expect-warning
-      catch {
-        // Keep traversing sibling paths after a failed forced removal.
-      }
+      // Forced removal continues with siblings after a failed path.
+      s.k.operations.attempt(() => remove(p));
     };
     for (const p of ps) go(p);
     return 0;
@@ -192,7 +216,7 @@ export class Cp extends App {
     const rec = a.includes("-r") || a.includes("-R");
     const q = a.filter(x => x !== "-r" && x !== "-R");
     if (q.length < 2) bad("EINVAL", "cp: source and destination required");
-    const dst = requireValue(q.pop() ?? null, "src/apps/fs.ts:129");
+    const dst = requireValue(popOr(q, () => null), "src/apps/fs.ts:129");
     const many = q.length > 1;
     if (many && s.stat(dst).kind !== "dir") bad("ENOTDIR", dst);
     const go = (a0: string, b0: string): void => {
@@ -209,7 +233,11 @@ break; }
 default: {  s.writeb(b0, s.readb(a0)); s.chmod(b0, st.mode);  }
 }
     };
-    for (const x of q) { let to = dst; try { if (s.stat(dst).kind === "dir") to = join(norm(dst, s.cwd), base(x)); } catch { if (many) throw new KErr("ENOENT", dst); } go(x, to); }
+    for (const x of q) {
+      const to = recover(s.k.operations, () => s.stat(dst).kind === "dir" ? join(norm(dst, s.cwd), base(x)) : dst,
+        () => many ? bad("ENOENT", dst) : dst);
+      go(x, to);
+    }
     return 0;
   }
 }
@@ -218,17 +246,18 @@ export class Mv extends App {
   constructor() { super("mv", "Move or rename files.", "mv source ... dest"); }
   override async run(s: Sys, a: string[]): Promise<number> {
     if (a.length < 2) bad("EINVAL", "mv: source and destination required");
-    const dst = requireValue(a.pop() ?? null, "src/apps/fs.ts:150");
-    // This documented best-effort fallback intentionally continues after the optional operation fails.
-    //@cg-expect-warning
-    for (const p of a) { let q = dst; try { if (s.stat(dst).kind === "dir") q = join(norm(dst, s.cwd), base(p)); } catch { /* plain rename */ } s.mv(p, q); }
+    const dst = requireValue(popOr(a, () => null), "src/apps/fs.ts:150");
+    for (const p of a) {
+      const target = recover(s.k.operations, () => s.stat(dst).kind === "dir" ? join(norm(dst, s.cwd), base(p)) : dst, () => dst);
+      s.mv(p, target);
+    }
     return 0;
   }
 }
 
 export class Ln extends App {
   constructor() { super("ln", "Create hard or symbolic links.", "ln [-s] target link"); }
-  override async run(s: Sys, a: string[]): Promise<number> { const sym = (a[0] ?? null) === "-s"; if (sym) a.shift(); if (a.length !== 2) bad("EINVAL", "ln: target and link required"); sym ? s.symlink(requireValue(a[0] ?? null, "src/apps/fs.ts:158"), requireValue(a[1] ?? null, "src/apps/fs.ts:158")) : s.link(requireValue(a[0] ?? null, "src/apps/fs.ts:158"), requireValue(a[1] ?? null, "src/apps/fs.ts:158")); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { const sym = (firstArgument(a)) === "-s"; if (sym) a.shift(); if (a.length !== 2) bad("EINVAL", "ln: target and link required"); sym ? s.symlink(requireValue(firstArgument(a), "src/apps/fs.ts:158"), requireValue(indexedValue(a, 1), "src/apps/fs.ts:158")) : s.link(requireValue(firstArgument(a), "src/apps/fs.ts:158"), requireValue(indexedValue(a, 1), "src/apps/fs.ts:158")); return 0; }
 }
 
 export class Readlink extends App {
@@ -247,32 +276,32 @@ export class StatApp extends App {
 const symMode = (old: number, x: string): number => {
   const m = /^([ugoa]*)([+=-])([rwx]+)$/.exec(x);
   if (!m) return bad("EINVAL", `mode ${x}`);
-  const who = (m[1] ?? null) || "a";
+  const who = (indexedValue(m, 1)) || "a";
   let bits = 0;
   for (const w of who.includes("a") ? "ugo" : who) {
     const sh = w === "u" ? 6 : w === "g" ? 3 : 0;
-    for (const c of requireValue(m[3] ?? null, "src/apps/fs.ts:181")) bits |= (c === "r" ? 4 : c === "w" ? 2 : 1) << sh;
+    for (const c of requireValue(indexedValue(m, 3), "src/apps/fs.ts:181")) bits |= (c === "r" ? 4 : c === "w" ? 2 : 1) << sh;
   }
-  return (m[2] ?? null) === "+" ? old | bits : (m[2] ?? null) === "-" ? old & ~bits : (old & ~(who.includes("u") || who.includes("a") ? 0o700 : 0) & ~(who.includes("g") || who.includes("a") ? 0o070 : 0) & ~(who.includes("o") || who.includes("a") ? 0o007 : 0)) | bits;
+  return (indexedValue(m, 2)) === "+" ? old | bits : (indexedValue(m, 2)) === "-" ? old & ~bits : (old & ~(who.includes("u") || who.includes("a") ? 0o700 : 0) & ~(who.includes("g") || who.includes("a") ? 0o070 : 0) & ~(who.includes("o") || who.includes("a") ? 0o007 : 0)) | bits;
 };
 
 export class Chmod extends App {
   constructor() { super("chmod", "Change file mode bits.", "chmod mode path ..."); }
-  override async run(s: Sys, a: string[]): Promise<number> { if (a.length < 2) bad("EINVAL", "chmod arguments"); const m = requireValue(a.shift() ?? null, "src/apps/fs.ts:188"); for (const p of a) s.chmod(p, /^[0-7]+$/.test(m) ? Number.parseInt(m, 8) : symMode(s.stat(p, false).mode, m)); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { if (a.length < 2) bad("EINVAL", "chmod arguments"); const m = requireValue(takeArgument(a), "src/apps/fs.ts:188"); for (const p of a) s.chmod(p, /^[0-7]+$/.test(m) ? Number.parseInt(m, 8) : symMode(s.stat(p, false).mode, m)); return 0; }
 }
 
 export class Chown extends App {
   constructor() { super("chown", "Change file owner and group.", "chown uid[:gid] path ..."); }
-  override async run(s: Sys, a: string[]): Promise<number> { if (a.length < 2) bad("EINVAL", "chown arguments"); const parts = requireValue(a.shift() ?? null, "chown owner").split(":"); const u = parts[0] ?? "", g = parts[1] ?? null; const uid = Number(u), gid = g === null ? uid : Number(g); if (!Number.isInteger(uid) || !Number.isInteger(gid)) bad("EINVAL", "numeric ids required"); for (const p of a) s.chown(p, uid, gid); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { if (a.length < 2) bad("EINVAL", "chown arguments"); const parts = requireValue(takeArgument(a), "chown owner").split(":"); const u = indexedValue(parts, 0, ""), g = indexedValue(parts, 1); const uid = Number(u), gid = g === null ? uid : Number(g); if (!Number.isInteger(uid) || !Number.isInteger(gid)) bad("EINVAL", "numeric ids required"); for (const p of a) s.chown(p, uid, gid); return 0; }
 }
 
 export class Find extends App {
   constructor() { super("find", "Walk a directory tree.", "find [path] [-name glob] [-type f|d|l]"); }
   override async run(s: Sys, a: string[]): Promise<number> {
-    const root = (a[0] ?? null) && !requireValue((a[0] ?? null) ?? null, "src/apps/fs.ts:201").startsWith("-") ? requireValue(a.shift() ?? null, "src/apps/fs.ts:199") : ".";
+    const root = (firstArgument(a)) && !requireValue((firstArgument(a)), "src/apps/fs.ts:201").startsWith("-") ? requireValue(takeArgument(a), "src/apps/fs.ts:199") : ".";
     const ni = a.indexOf("-name"), ti = a.indexOf("-type");
-    const rx = ni >= 0 ? globRx(a[ni + 1] ?? "") : null;
-    const ty = ti >= 0 ? (a[ti + 1] ?? null) : null;
+    const rx = ni >= 0 ? globRx(indexedValue(a, ni + 1, "")) : null;
+    const ty = ti >= 0 ? (indexedValue(a, ti + 1)) : null;
     for (const p of s.paths(root)) {
       const st = s.stat(p, false);
       const k = st.kind === "file" ? "f" : st.kind === "dir" ? "d" : st.kind === "link" ? "l" : "c";
@@ -284,10 +313,10 @@ export class Find extends App {
 
 export class BaseName extends App {
   constructor() { super("basename", "Strip directory components.", "basename path"); }
-  override async run(s: Sys, a: string[]): Promise<number> { const p = a[0] ?? bad("EINVAL", "path required"); await s.out(base(p) + "\n"); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { const p = indexOr(a, 0, () => bad("EINVAL", "path required")); await s.out(base(p) + "\n"); return 0; }
 }
 
 export class DirName extends App {
   constructor() { super("dirname", "Strip the final path component.", "dirname path"); }
-  override async run(s: Sys, a: string[]): Promise<number> { const x = a[0] ?? bad("EINVAL", "path required"); const p = x.replace(/\/+$/, ""); await s.out((p.slice(0, p.lastIndexOf("/")) || (p.startsWith("/") ? "/" : ".")) + "\n"); return 0; }
+  override async run(s: Sys, a: string[]): Promise<number> { const x = indexOr(a, 0, () => bad("EINVAL", "path required")); const p = x.replace(/\/+$/, ""); await s.out((p.slice(0, p.lastIndexOf("/")) || (p.startsWith("/") ? "/" : ".")) + "\n"); return 0; }
 }

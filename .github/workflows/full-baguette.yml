@@ -1,0 +1,67 @@
+name: Full mikuOS Baguette experiment
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transpile:
+    name: Complete boot graph (Baguette catch candidate, Bake catch candidate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact OS and kernel
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: mikuos
+          submodules: recursive
+      - name: Checkout exact Baguette
+        uses: actions/checkout@v5
+        with:
+          repository: kittycrow-kittyx/baguette
+          ref: 52ef4a51f2e3a6012f7bcc3c6a6c58b97165c5fc
+          path: baguette
+          submodules: recursive
+      - name: Verify the released compiler dependency pins
+        working-directory: baguette
+        run: |
+          test "$(git rev-parse HEAD)" = 52ef4a51f2e3a6012f7bcc3c6a6c58b97165c5fc
+          test "$(git -C bake rev-parse HEAD)" = fc7c38440594bc71e988ba514a8c4c58d1b19364
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install locked dependencies
+        run: |
+          bun install --cwd mikuos --frozen-lockfile --ignore-scripts
+          bun install --cwd baguette --frozen-lockfile --ignore-scripts
+          bun install --cwd baguette/bake --frozen-lockfile --ignore-scripts
+      - name: Verify canonical source and record provenance
+        working-directory: mikuos
+        run: |
+          bash scripts/ci/verify-thistle-pin.sh
+          mkdir -p build/baguette
+          {
+            git rev-parse HEAD
+            git -C thistle rev-parse HEAD
+            git -C thistle/thistle-asm rev-parse HEAD
+            git -C ../baguette rev-parse HEAD
+            git -C ../baguette/bake rev-parse HEAD
+          } | tee build/baguette/provenance.txt
+      - name: Transpile full boot graph and emit WASM and WAT
+        working-directory: baguette
+        env:
+          BAKE_ENGINE: host
+        shell: bash
+        run: |
+          set -o pipefail
+          bun src/compiler.ts --config ../mikuos/baguette.full.config.json --emit-modular-wat 2>&1 | tee ../mikuos/build/baguette/compiler.log
+      - name: Upload compiler diagnostics and output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: full-baguette-catch-candidate
+          path: |
+            mikuos/build/baguette
+            mikuos/build/baguette-bake
+          if-no-files-found: warn

@@ -2,6 +2,7 @@ name: Canonical Bake lowering
 on:
   push:
     branches: [fix/bake-lowering-mikuos]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,7 +20,8 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: kittycrow-kittyx/bake
-          ref: ce02403e8f3e506d0339449b5886dad4f0549f60
+          # Bake v1.0.3, verified annotated release commit.
+          ref: 9e323d67b08cdcf75cc82f6364c650a75a52ae0d
           path: bake
           submodules: recursive
       - uses: oven-sh/setup-bun@v2
@@ -36,7 +38,12 @@ jobs:
           git rev-parse HEAD
           git -C thistle rev-parse HEAD
           git -C ../bake rev-parse HEAD
-      - name: Bake canonical boot graph
+      - name: Bake Teto kernel graph as an independent control
+        working-directory: mikuos
+        run: |
+          mkdir -p build/lowering/kernel
+          bun ../bake/src/cli.ts --project tsconfig.bake-kernel.json --out-dir build/lowering/kernel/source --target wasm --engine host --fail-on-warnings --report build/lowering/kernel/bake-report.json
+      - name: Bake complete canonical boot graph including userspace
         working-directory: mikuos
         run: |
           mkdir -p build/lowering
@@ -47,4 +54,11 @@ jobs:
         with:
           name: canonical-bake-report
           path: mikuos/build/lowering/bake-report.json
+          if-no-files-found: warn
+      - name: Upload independent kernel control report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: canonical-kernel-bake-report
+          path: mikuos/build/lowering/kernel/bake-report.json
           if-no-files-found: warn

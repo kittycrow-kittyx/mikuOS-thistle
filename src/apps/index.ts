@@ -1,11 +1,13 @@
+import { FileApp } from "./file.js";
 import type { Kern } from "../../thistle/src/core/kernel.js";
-import { rootFileCred as root, rootEntryKind, rootPathKind } from "../main/root-files.js";
+import { rootEntryKind, rootPathKind } from "../main/root-files.js";
 import { BaseName, Cat, Chmod, Chown, Cp, DirName, Find, Ln, Ls, Mkdir, Mv, Pwd, Readlink, Rm, Rmdir, StatApp, Touch } from "./fs.js";
 import { Base64, Cut, Echo, Grep, Printf, Sed, Seq, Sort, Strings, Tail, Tee, Tr, Uniq, Wc, Yes } from "./text.js";
 import { Kill, Ps, Sleep, Time } from "./proc.js";
-import { Clear, DateApp, Df, Dmesg, Env, Expr, FalseApp, FileApp, Free, Help, Hostname, Id, Mount, PrintEnv, TestApp, Thsh, TrueApp, Uname, Uptime, Which, Whoami } from "./sys.js";
+import { Clear, DateApp, Df, Dmesg, Env, Expr, FalseApp, Free, Help, Hostname, Id, Mount, PrintEnv, TestApp, Thsh, TrueApp, Uname, Uptime, Which, Whoami } from "./sys.js";
 import { Wget } from "./net.js";
 import { AsApp, DisApp, Elf2ThxApp, LdApp, NmApp, ObjdumpApp, SizeApp } from "./asm.js";
+import type { Toolchain } from "./asm.js";
 
 export const BUILTIN_RESCUE_ROOT = "/usr/libexec/mikuos/builtin";
 export const BUILTIN_MANIFEST = "/usr/share/mikuos/builtin-commands.json";
@@ -18,14 +20,14 @@ const ensureDir = (k: Kern, path: string): void => {
     const parent = current || "/";
     const kind = rootEntryKind(k, parent, part);
     current += `/${part}`;
-    if (kind === null) { k.fs.mkdir(current, "/", root, 0o755); continue; }
-    const stat = k.fs.stat(current, "/", root);
+    if (kind === null) { k.fs.mkdir(current, k.fs.authority, 0o755); continue; }
+    const stat = k.fs.stat(current, k.fs.authority);
     if (stat.kind !== "dir") throw new Error(`${current} is not a directory`);
   }
 };
 
 const alreadyPreserved = (k: Kern, path: string): boolean =>
-  rootPathKind(k, path) !== null && k.fs.stat(path, "/", root).kind === "file";
+  rootPathKind(k, path) !== null && k.fs.stat(path, k.fs.authority).kind === "file";
 
 const writeRootFile = (
   k: Kern,
@@ -37,9 +39,9 @@ const writeRootFile = (
   if (preserve && alreadyPreserved(k, path)) return;
 
   // Vfs.write creates absent regular files, and genuine failures propagate.
-  k.fs.write(path, data, "/", root, false, mode);
-  k.fs.chmod(path, mode, "/", root);
-  k.fs.chown(path, 0, 0, "/", root);
+  k.fs.write(path, data, k.fs.authority, false, mode);
+  k.fs.chmod(path, mode, k.fs.authority);
+  k.fs.chown(path, 0, 0, k.fs.authority);
 };
 
 /**
@@ -116,13 +118,13 @@ export const refreshBuiltinRescues = (k: Kern): void => {
   );
 };
 
-export const apps = (k: Kern): void => {
+export const apps = (k: Kern, toolchain: Toolchain): void => {
   [
     new BaseName(), new Cat(), new Chmod(), new Chown(), new Cp(), new DirName(), new Find(), new Ln(), new Ls(), new Mkdir(), new Mv(), new Pwd(), new Readlink(), new Rm(), new Rmdir(), new StatApp(), new Touch(),
     new Base64(), new Cut(), new Echo(), new Grep(), new Printf(), new Sed(), new Seq(), new Sort(), new Strings(), new Tail(), new Tee(), new Tr(), new Uniq(), new Wc(), new Yes(),
     new Kill(), new Ps(), new Sleep(), new Time(),
     new Wget(),
-    new AsApp(), new LdApp(), new Elf2ThxApp(), new DisApp(), new ObjdumpApp(), new NmApp(), new SizeApp(),
+    new AsApp(toolchain), new LdApp(toolchain), new Elf2ThxApp(), new DisApp(), new ObjdumpApp(), new NmApp(), new SizeApp(),
     new Clear(), new DateApp(), new Df(), new Dmesg(), new Env(), new Expr(), new FalseApp(), new FileApp(), new Free(), new Help(), new Hostname(), new Id(), new Mount(), new PrintEnv(), new TestApp(), new TestApp("["), new Thsh(), new Thsh("sh"), new TrueApp(), new Uname(), new Uptime(), new Which(), new Whoami(),
   ].forEach(app => k.install(app));
 
