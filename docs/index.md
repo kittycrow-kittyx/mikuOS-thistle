@@ -61,6 +61,8 @@ The [architecture](architecture.md) describes the runtime and kernel boundary. S
 - [sh/prefs](modules/sh/prefs.md)
 - [sh/shell](modules/sh/shell.md)
 - [sh/runtime](modules/sh/runtime.md)
+- [sh/native-runtime](modules/sh/native-runtime.md)
+- [sh/native-shell](modules/sh/native-shell.md)
 - [sh/hosted-runtime](modules/sh/hosted-runtime.md)
 - [test/all](modules/test/all.md)
 - [test/bun](modules/test/bun.md)

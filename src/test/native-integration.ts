@@ -34,6 +34,17 @@ if (process.argv.includes("--which")) {
   console.log(output);
   console.log("Actual installed which command ran against native VFS with missing-command status");
 }
+if (process.argv.includes("--shell")) {
+  const output: Uint8Array[] = [];
+  const session = new NativeSession(root, {
+    async readByte(): Promise<number> { return -1; },
+    async write(_descriptor: number, bytes: Uint8Array): Promise<void> { output.push(bytes); },
+  });
+  assert.equal(await session.run("/bin/thsh", ["-c", "which dd; echo shell-native; printf native-data > /tmp/native-check"]), 0);
+  assert.equal(new TextDecoder().decode(Buffer.concat(output)), "/bin/dd\nshell-native\n");
+  assert.equal(new TextDecoder().decode(root.read("/tmp/native-check")), "native-data");
+  console.log("Existing thsh parser, command lookup and redirection passed against native VFS");
+}
 if (process.argv.includes("--execute")) {
   const chunks: Uint8Array[] = [];
   const session = new NativeSession(root, {

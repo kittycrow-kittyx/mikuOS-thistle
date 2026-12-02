@@ -34,4 +34,7 @@ const entries = await readBaseImage(rootPath);
 const root = new NativeRoot(prepareNativeImage(entries));
 console.log("Kernel source: Thistle.");
 const [program = "/bin/thsh", ...args] = process.argv.slice(2);
-process.exitCode = await new NativeSession(root, new TerminalConsole()).run(program, args);
+const interactive = process.stdin.isTTY && args.length === 0 && program === "/bin/thsh";
+if (interactive) process.stdin.setRawMode(true);
+try { process.exitCode = await new NativeSession(root, new TerminalConsole()).run(program, args); }
+finally { if (interactive) process.stdin.setRawMode(false); }

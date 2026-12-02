@@ -20,7 +20,7 @@ const lines = (x: string): string[] => {
 
 export class Echo extends App {
   constructor() { super("echo", "Print arguments.", "echo [-ne] [arg ...]"); }
-  override async run(s: Sys, a: string[]): Promise<number> {
+  override async run(s: Pick<Sys, "out">, a: string[]): Promise<number> {
     let nl = true, e = false;
     while ((firstArgument(a)) === "-n" || (firstArgument(a)) === "-e" || (firstArgument(a)) === "-ne" || (firstArgument(a)) === "-en") { const x = requireValue(takeArgument(a), "src/apps/text.ts:23"); nl &&= !x.includes("n"); e ||= x.includes("e"); }
     const x = a.join(" ");
@@ -33,7 +33,7 @@ export class Printf extends App {
   constructor() { super("printf", "Format and print values.", "printf format [value ...]"); }
   // App.run is the required polymorphic command entry point, including stateless commands.
   //@cg-expect-warning
-  override async run(s: Sys, a: string[]): Promise<number> {
+  override async run(s: Pick<Sys, "out">, a: string[]): Promise<number> {
     if (!a.length) bad("EINVAL", "printf: missing format");
     const f = esc(requireValue(takeArgument(a), "printf format"));
     const out = f.replace(/%([%sdixXoc])/g, (_m, k: string) => {

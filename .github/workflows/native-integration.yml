@@ -26,6 +26,9 @@ jobs:
         run: bun run test:native-root
       - name: Run the actual which launcher against native VFS
         run: bun src/test/native-integration.ts --which
+      - name: Run existing thsh parser against native userspace
+        if: ${{ success() || failure() }}
+        run: bun src/test/native-integration.ts --shell
       - name: Execute installed GNU dd through native ABI
         if: ${{ success() || failure() }}
         run: bun run test:native-executable
