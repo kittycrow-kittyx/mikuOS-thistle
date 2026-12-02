@@ -27,7 +27,9 @@ const waitFor = async (pattern: RegExp): Promise<string> => {
 const command = async (line: string, result: RegExp): Promise<string> => {
   output = "";
   terminal.write(line + "\r");
-  return waitFor(result);
+  const completed = await waitFor(/\nroot@mikuos:[^\n]*# $/);
+  assert.match(completed, result, "Command did not produce its required output: " + line);
+  return completed;
 };
 try {
   const boot = await waitFor(/root@mikuos:[^\n]*# $/);
