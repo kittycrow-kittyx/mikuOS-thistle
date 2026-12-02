@@ -17,3 +17,5 @@ previous value or its absence. Redirection saves native descriptors and restores
 them in finalisation, including command failures and nested substitutions.
 
 Pipelines start their children concurrently and await their numeric terminal receipts in pipeline order. The final child's status determines the pipeline result. Foreground tracking is cleared before synchronous reaping, and background jobs retain their completion status without a Promise callback chain.
+
+The shell receives a process-scoped `ShellRuntime` interface. The hosted adapter retains the original descriptor duplication and restoration implementation; the parser, history, commands and job handling do not instantiate `Kern` or `Sys`.

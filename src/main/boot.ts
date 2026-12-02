@@ -8,6 +8,7 @@ import { Kern } from "../../thistle/src/core/kernel.js";
 import { Sys } from "../../thistle/src/core/sys.js";
 import { Tty } from "../../thistle/src/io/tty.js";
 import { Shell } from "../sh/shell.js";
+import { hostedShellRuntime } from "../sh/hosted-runtime.js";
 import { image, live } from "./image.js";
 import type { StockFile } from "./image.js";
 import type { Toolchain } from "../apps/asm.js";
@@ -69,7 +70,7 @@ export class Os {
     const initialDirectory = this.p.cwd;
     this.p.cwd = "/";
     this.s = new Sys(this.k, this.p);
-    this.sh = new Shell(this.s);
+    this.sh = new Shell(hostedShellRuntime(this.s));
     this.k.setHalt(() => withValue(host.halt, callable => callable.call(host)));
     this.k.log("thsh: interactive session ready");
     this.ready = this.init(initialDirectory);

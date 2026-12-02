@@ -14,7 +14,7 @@
       "name": "Thistle",
       "repository": "kittycrow-kittyx/thistle",
       "path": "thistle",
-      "commit": "ce1f486444c9f80540ddb78ef568cc106c6de05a",
+      "commit": "d578675193ab54d7e8a78815c5635fab564aa546",
       "relationship": "native-kernel",
       "direct": true,
       "updatePolicy": "pull-request"

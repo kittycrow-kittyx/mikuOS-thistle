@@ -9,6 +9,7 @@ import { dec } from "../../thistle/src/io/stream.js";
 import { size } from "./util.js";
 import { whichCommand } from "./which.js";
 import { Shell } from "../sh/shell.js";
+import { hostedShellRuntime } from "../sh/hosted-runtime.js";
 import { LineEditor } from "../sh/editor.js";
 import type { Tty } from "../../thistle/src/io/tty.js";
 
@@ -159,7 +160,7 @@ export class Thsh extends App {
   // App.run is the required polymorphic command entry point, including stateless commands.
   //@cg-expect-warning
   override async run(s: Sys, a: string[]): Promise<number> {
-    const sh = new Shell(s);
+    const sh = new Shell(hostedShellRuntime(s));
     if ((firstArgument(a)) === "-c") return sh.run(a.slice(1).join(" "), false);
     if ((firstArgument(a))) {
       const p = requireValue(takeArgument(a), "src/apps/sys.ts:154");

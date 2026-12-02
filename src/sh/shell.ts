@@ -3,9 +3,8 @@ import { Stream } from "../../thistle/src/io/stream.js";
 import { argumentPrefix, firstArgument } from "../core/arguments.js";
 import { ensure, withValue, indexedValue, requireValue, KErr, bad, msg, mappedValue } from "../../thistle/src/core/err.js";
 import type { TerminalState } from "../../thistle/src/io/stream.js";
-import { Fd } from "../../thistle/src/core/proc.js";
-import type { Io, Proc } from "../../thistle/src/core/proc.js";
-import type { Sys } from "../../thistle/src/core/sys.js";
+import type { Io } from "../../thistle/src/core/proc.js";
+import type { ShellRuntime, ShellChild } from "./runtime.js";
 import { MemIn, Pipe, enc } from "../../thistle/src/io/stream.js";
 import type { Out } from "../../thistle/src/io/stream.js";
 import { expandHereDoc, lex, parse, split } from "./lex.js";
@@ -14,7 +13,7 @@ import { decodeHistory, encodeHistory, globMatches, historyMatches as findHistor
 import { defaultPrefs, parsePrefs, preferenceKey, preferenceLine, prefsText, updatePrefsText, type ShellPrefs } from "./prefs.js";
 
 /** Children are started concurrently; their terminal receipts resolve with numeric status. */
-async function waitProcesses(processes: readonly Proc[]): Promise<number> {
+async function waitProcesses(processes: readonly ShellChild[]): Promise<number> {
   let code = 0;
   for (const process of processes) code = await process.done;
   return code;
@@ -24,7 +23,7 @@ class Job {
   readonly done: Promise<number>;
   code: number | null = null;
 
-  constructor(readonly id: number, readonly pgid: number, readonly ps: Proc[], readonly src: string) {
+  constructor(readonly id: number, readonly pgid: number, readonly ps: ShellChild[], readonly src: string) {
     this.done = this.wait();
   }
 
@@ -46,7 +45,7 @@ class FsOut extends Stream implements Out {
 
   private first = true;
 
-  constructor(private readonly s: Sys, private readonly path: string, private readonly add: boolean) {
+  constructor(private readonly s: ShellRuntime, private readonly path: string, private readonly add: boolean) {
     super();
     if (!add) s.writeb(path, new Uint8Array());
   }
@@ -108,13 +107,13 @@ export class Shell {
   private fg = 0;
   private historyWarning = false;
 
-  constructor(readonly s: Sys) {}
+  constructor(readonly s: ShellRuntime) {}
 
 
-  private home(): string { return mappedValue(this.s.p.env, "HOME", "/root"); }
+  private home(): string { return mappedValue(this.s.env(), "HOME", "/root"); }
   private historyFile(home=this.home()): string { return `${home.replace(/\/$/,"")}/.thsh_history`; }
   private maybeRead(path: string): string | null {
-    return recover<string | null>(this.s.k.operations, () => this.s.read(path), () => null);
+    return recover<string | null>(this.s.operations, () => this.s.read(path), () => null);
   }
   ensureUserState(force=false):void{
     const home=this.home(); if(!force&&this.loadedHome===home)return; this.loadedHome=home; this.reloadPreferences();
@@ -123,7 +122,7 @@ export class Shell {
   }
   reloadPreferences():string[]{let prefs=defaultPrefs();const warnings:string[]=[];for(const path of ["/opt/prefs",`${this.home().replace(/\/$/,"")}/.mikuos-prefs`]){const raw=this.maybeRead(path);if(raw===null)continue;const parsed=parsePrefs(raw,prefs);prefs=parsed.prefs;warnings.push(...parsed.warnings.map(x=>`${path}: ${x}`));}this.prefs=prefs;return warnings;}
 
-  private async historyMetadata(path: string): Promise<ReturnType<Sys["stat"]>> {
+  private async historyMetadata(path: string): Promise<ReturnType<ShellRuntime["stat"]>> {
     return this.s.stat(path, false);
   }
 
@@ -165,9 +164,9 @@ export class Shell {
   async clearHistory():Promise<void>{this.hist.splice(0,this.hist.length);await this.saveHistory();}
 
   prompt(): string {
-    const u = mappedValue(this.s.p.env, "USER", "root");
-    const h = mappedValue(this.s.p.env, "HOSTNAME", "thistle");
-    const home = mappedValue(this.s.p.env, "HOME", "/root");
+    const u = mappedValue(this.s.env(), "USER", "root");
+    const h = mappedValue(this.s.env(), "HOSTNAME", "thistle");
+    const home = mappedValue(this.s.env(), "HOME", "/root");
     const w = this.s.cwd === home ? "~" : this.s.cwd;
     const sigil = this.s.euid === 0 ? "#" : "$";
 
@@ -365,7 +364,7 @@ export class Shell {
   // Command, job and here-document state remain scoped to their current execution phase.
   private async commandSubstitute(src: string): Promise<string> {
     const output = new CaptureOut();
-    const base = this.base();
+    const base = this.s.base();
 
     const previousLast = this.last;
     const previousLastBg = this.lastBg;
@@ -378,7 +377,7 @@ export class Shell {
 
     try {
       this.exitRequested = false;
-      await this.withIo(
+      await this.s.withIo(
         {
           sin: base.sin,
           sout: output,
@@ -461,12 +460,12 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       //@cg-expect-warning
       if ((indexedValue(asn.a, 0)) && built.has((requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:472")))) {
         for (const [k, v] of asn.val) this.s.setenv(k, v);
-        const io = this.io(requireValue(indexedValue(u.pipe, 0), "src/sh/shell.ts:461"), this.base());
-        return this.withIo(io, () => this.bi(requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:462"), asn.a.slice(1)));
+        const io = this.io(requireValue(indexedValue(u.pipe, 0), "src/sh/shell.ts:461"), this.s.base());
+        return this.s.withIo(io, () => this.bi(requireValue(indexedValue(asn.a, 0), "src/sh/shell.ts:462"), asn.a.slice(1)));
       }
     }
-    const ps: Proc[] = [];
-    let sin = this.base().sin;
+    const ps: ShellChild[] = [];
+    let sin = this.s.base().sin;
     let pgid: number | null = null;
     for (let i = 0; i < u.pipe.length; i++) {
       const c = requireValue(indexedValue(u.pipe, i), "src/sh/shell.ts:469");
@@ -476,7 +475,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       if (!a.length) bad("EINVAL", "empty command");
       if ((firstArgument(a)) === "kill") a.splice(1, a.length - 1, ...a.slice(1).map(x => x.startsWith("%") ? String(-this.job(x).pgid) : x));
       const pipe = i < u.pipe.length - 1 ? new Pipe() : null;
-      const base: Io = { sin, sout: pipe ?? this.base().sout, serr: this.base().serr };
+      const base: Io = { sin, sout: pipe ?? this.s.base().sout, serr: this.s.base().serr };
       const io = this.io(c, base);
       let name = requireValue(firstArgument(a), "src/sh/shell.ts:478");
       let args = a.slice(1);
@@ -497,7 +496,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     }
     this.fg = requireValue(pgid, "foreground process group");
     const code = await waitProcesses(ps);
-    // Proc.done only resolves. Clear foreground before synchronous reaping can fail.
+    // ShellChild.done only resolves. Clear foreground before synchronous reaping can fail.
     this.fg = 0;
     this.reapProcesses(ps);
     return code;
@@ -515,45 +514,13 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     return { a: a.slice(i), val };
   }
 
-  private base(): Io {
-    const sin = fallbackValue(withValue(this.s.p.fds.get(0), value => value.input), () => bad("EBADF", "shell stdin"));
-    const sout = fallbackValue(withValue(this.s.p.fds.get(1), value => value.output), () => bad("EBADF", "shell stdout"));
-    const serr = fallbackValue(withValue(this.s.p.fds.get(2), value => value.output), () => bad("EBADF", "shell stderr"));
-    return { sin, sout, serr };
-  }
-
-  private async withIo(io: Io, fn: () => Promise<number>): Promise<number> {
-    const descriptors = this.s.p.fds;
-    const saved: Array<[number, number, boolean]> = [];
-    try {
-      // Keep real canonical descriptor references while replacing the streams.
-      // A previously installed Fd is a view, not a reusable installation request.
-      for (const number of [0, 1, 2]) {
-        const original = descriptors.get(number);
-        if (original === null) continue;
-        saved.push([number, this.s.dup(number), original.clo]);
-      }
-      descriptors.inherit(0, new Fd(io.sin, null, "/dev/stdin", { rd: true, wr: false, add: false, clo: false }));
-      descriptors.inherit(1, new Fd(null, io.sout, "/dev/stdout", { rd: false, wr: true, add: false, clo: false }));
-      descriptors.inherit(2, new Fd(null, io.serr, "/dev/stderr", { rd: false, wr: true, add: false, clo: false }));
-      return await fn();
-    } finally {
-      for (const [number, backup, cloexec] of saved) {
-        const source = descriptors.get(backup);
-        ensure(source !== null, () => bad("EBADF", "shell descriptor backup"));
-        descriptors.inherit(number, source, cloexec);
-        this.s.close(backup);
-      }
-    }
-  }
-
   // Command, job and here-document state remain scoped to their current execution phase.
   private async bi(name: string, a: string[]): Promise<number> {
     switch (name) {
       case ":": return 0;
       case "command": return this.commandBuiltin(a);
       case "cd": {
-        const p = (firstArgument(a)) === "-" ? String(fallbackValue(this.s.env("OLDPWD"), () => bad("ENOENT", "OLDPWD is not set"))) : indexOr(a, 0, () => mappedValue(this.s.p.env, "HOME", "/"));
+        const p = (firstArgument(a)) === "-" ? String(fallbackValue(this.s.env("OLDPWD"), () => bad("ENOENT", "OLDPWD is not set"))) : indexOr(a, 0, () => mappedValue(this.s.env(), "HOME", "/"));
         this.s.cd(p); if ((firstArgument(a)) === "-") await this.s.out(this.s.cwd + "\n"); return 0;
       }
       case "export":
@@ -650,13 +617,13 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     const target = firstArgument(names), args = names.slice(1);
     if (target === null) return 0;
     if (built.has(target)) return this.bi(target, args);
-    const path = recover<string | null>(this.s.k.operations, () => this.s.which(target), () => null);
+    const path = recover<string | null>(this.s.operations, () => this.s.which(target), () => null);
     if (path === null) {
       await this.s.err(`command: ${target}: not found\n`);
       return 127;
     }
     const process = this.s.start(target, args, { fds: null, pgid: null, cwd: null,
-      io: this.base(), env: this.s.env() as Map<string, string> });
+      io: this.s.base(), env: this.s.env() as Map<string, string> });
     const code = await process.done;
     this.s.reap(process.pid);
     return code;
@@ -738,7 +705,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     return n;
   }
 
-  private reapProcesses(processes: readonly Proc[]): void {
+  private reapProcesses(processes: readonly ShellChild[]): void {
     for (const process of processes) this.s.reap(process.pid);
   }
 
@@ -750,7 +717,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
   }
 
   interrupt(): void {
-    if (this.fg) this.s.k.operations.attempt(() => this.s.kill(-this.fg, 2));
+    if (this.fg) this.s.operations.attempt(() => this.s.kill(-this.fg, 2));
   }
 
   private pathCommands(prefix: string): string[] {
@@ -759,11 +726,11 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
     const names = new Set<string>();
 
     for (const directory of directories) {
-      const entries = recover(this.s.k.operations, () => this.s.list(directory || "."), () => []);
+      const entries = recover(this.s.operations, () => this.s.list(directory || "."), () => []);
 
       for (const [name, node] of entries) {
         if (!name.startsWith(prefix) || (node.mode & 0o111) === 0) continue;
-        const path = recover<string | null>(this.s.k.operations, () => this.s.which(name), () => null);
+        const path = recover<string | null>(this.s.operations, () => this.s.which(name), () => null);
         (path !== null) && names.add(name);
       }
     }
@@ -780,7 +747,7 @@ default: { io.serr = new FsOut(this.s, p, r.mode === "a"); }
       const i = x.lastIndexOf("/");
       const d = x.slice(0, i) || "/";
       const b = x.slice(i + 1);
-      list = recover(this.s.k.operations, () => this.s.list(d).map(([n, v]) => `${x.slice(0, i + 1)}${n}${v.kind === "dir" ? "/" : ""}`).filter(n => n.startsWith(x.slice(0, i + 1) + b)), () => []);
+      list = recover(this.s.operations, () => this.s.list(d).map(([n, v]) => `${x.slice(0, i + 1)}${n}${v.kind === "dir" ? "/" : ""}`).filter(n => n.startsWith(x.slice(0, i + 1) + b)), () => []);
     } else list = [...new Set([...this.s.apps().map(a => a.name), ...built,
       ...this.aliases.keys(), ...this.pathCommands(x)])].filter(n => n.startsWith(x)).sort();
     if (list.length === 1) return { line: pre + (indexedValue(list, 0)) + (requireValue(indexedValue(list, 0), "src/sh/shell.ts:714").endsWith("/") ? "" : " "), list };
