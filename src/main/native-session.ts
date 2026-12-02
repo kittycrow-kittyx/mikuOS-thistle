@@ -3,6 +3,7 @@ import { whichCommand } from "../apps/which.js";
 import { NativeShellRuntime } from "../sh/native-runtime.js";
 import { runNativeShell } from "../sh/native-shell.js";
 import { Echo, Printf } from "../apps/text.js";
+import { Cat, DirectoryListing } from "../apps/fs.js";
 import { Stream } from "../../thistle/src/io/stream.js";
 import type { In, Out } from "../../thistle/src/io/stream.js";
 import type { Io } from "../../thistle/src/core/proc.js";
@@ -158,6 +159,11 @@ export class NativeSession {
       case "thsh": case "sh": return runNativeShell(this.runtime, this.console, args);
       case "echo": return new Echo().run(this.runtime, args);
       case "printf": return new Printf().run(this.runtime, args);
+      case "cat": return new Cat().run(this.runtime, args);
+      case "ls": return new DirectoryListing().run({
+        cwd: this.runtime.cwd, out: value => this.runtime.out(value),
+        entry: path => this.runtime.stat(path, false), entries: path => this.runtime.list(path),
+      }, args);
       default: throw new Error("Native userland launcher not migrated: " + name);
     }
   }
@@ -175,7 +181,7 @@ export class NativeSession {
       const status = thistleRunRv64Batch(m, this.hart, 50000, BigInt(Date.now()) * 1000n, 0);
       if (status === THISTLE_BATCH_EXITED) return thistleHartExitCode(m, this.hart);
       if (status === THISTLE_BATCH_HOST) { await this.serviceConsole(); continue; }
-      if (status === THISTLE_BATCH_SYSCALL) throw new Error(path + ": native kernel requires syscall " + thistleHartGetX(m, this.hart, 17) + " at PC " + thistleHartPc(m, this.hart).toString(16));
+      if (status === THISTLE_BATCH_SYSCALL) throw new Error(path + ": native kernel requires syscall " + thistleHartGetX(m, this.hart, 17) + " at PC " + thistleHartPc(m, this.hart).toString(16) + " args " + [10, 11, 12, 13, 14, 15].map(reg => thistleHartGetX(m, this.hart, reg).toString(16)).join(","));
       nativeStatus(status, THISTLE_BATCH_BUDGET, "execute " + path);
       await new Promise<void>(resolve => setTimeout(resolve, 0));
     }

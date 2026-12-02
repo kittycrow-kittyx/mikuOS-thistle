@@ -1,10 +1,11 @@
 import { THISTLE_KERNEL_MEMORY_BYTES } from "../../thistle/src/core/kernel-memory.js";
-import { THISTLE_VFS_INODE_CAPACITY, THISTLE_VFS_DENTRY_CAPACITY, THISTLE_VFS_MAX_DATA_CAPACITY, P_CWD_INODE, THISTLE_VFS_KIND_FILE, THISTLE_VFS_KIND_DIRECTORY, THISTLE_VFS_KIND_LINK, THISTLE_VFS_KIND_CHARACTER, C_VFS_LOCK, C_MAX_HARTS, THISTLE_HART_EMPTY, P_PID, P_RUID, P_EUID, P_UMASK, V_MTIME } from "../../thistle/src/native/abi.js";
+import { THISTLE_VFS_INODE_CAPACITY, THISTLE_VFS_DENTRY_CAPACITY, THISTLE_VFS_MAX_DATA_CAPACITY, P_CWD_INODE, THISTLE_VFS_KIND_FILE, THISTLE_VFS_KIND_DIRECTORY, THISTLE_VFS_KIND_LINK, THISTLE_VFS_KIND_CHARACTER, C_VFS_LOCK, C_MAX_HARTS, THISTLE_HART_EMPTY, THISTLE_HART_EXITED, THISTLE_HART_FAULTED, THISTLE_FD_DIRECTORY, P_PID, P_RUID, P_EUID, P_UMASK, V_MTIME } from "../../thistle/src/native/abi.js";
 import { directMemory, loadU32, loadU64, compareExchangeI32, atomicStoreI32 } from "../../thistle/src/native/memory.js";
 import type { ThistleMemory } from "../../thistle/src/native/memory.js";
 import {
   thistleKernelInitWithVfs, thistleHartInit, thistleProcessInit, thistleProcessPark,
   thistleImageReserve, thistleImageRelease, thistleResolvePath, thistleAccessInode,
+  thistleOpenPath, thistleReadDescriptor, thistleCloseDescriptor, thistleDescriptorKind,
   thistleVfsWrite, thistleVfsChmod, thistleVfsUtime, thistleVfsCreate, thistleVfsRename, thistleHartStatus, thistleNextPid, thistleProcessReap, thistleProcessUmask,
 } from "../../thistle/src/native/kernel.js";
 import { thistleLoadVfs, thistleVfsRoot, thistleVfsFileSize, thistleVfsReadData, thistleVfsKind, thistleVfsCwdPath, thistleVfsChdirInode, thistleVfsInheritCwd, thistleVfsReadEntry, thistleVfsMode, thistleVfsUid, thistleVfsGid, thistleVfsNlink, inodeAt } from "../../thistle/src/native/vfs.js";
@@ -49,6 +50,7 @@ export interface NativeStat {
   size: number;
   nlink: number;
   mt: number;
+  target: string | null;
 }
 
 /** Own one native memory instance. The filesystem and process records belong to Thistle. */
@@ -179,16 +181,24 @@ export class NativeRoot {
   private inodeStat(inode: number): NativeStat {
     const m = this.memory, kind = thistleVfsKind(m, inode);
     const name = kind === THISTLE_VFS_KIND_DIRECTORY ? "dir" : kind === THISTLE_VFS_KIND_LINK ? "link" : kind === THISTLE_VFS_KIND_CHARACTER ? "char" : "file";
-    return { kind: name, uid: thistleVfsUid(m, inode), gid: thistleVfsGid(m, inode), mode: thistleVfsMode(m, inode), size: Number(thistleVfsFileSize(m, inode)), nlink: thistleVfsNlink(m, inode), mt: Number(loadU64(m, inodeAt(m, inode) + V_MTIME)) };
+    return { kind: name, uid: thistleVfsUid(m, inode), gid: thistleVfsGid(m, inode), mode: thistleVfsMode(m, inode), size: Number(thistleVfsFileSize(m, inode)), nlink: thistleVfsNlink(m, inode), mt: Number(loadU64(m, inodeAt(m, inode) + V_MTIME)), target: null };
   }
 
   stat(path: string, hart: number, follow = true): NativeStat {
-    return this.inodeStat(this.resolve(path, hart, follow));
+    const inode = this.resolve(path, hart, follow);
+    return this.withLinkTarget(inode, this.inodeStat(inode));
+  }
+
+  private withLinkTarget(inode: number, stat: NativeStat): NativeStat {
+    if (stat.kind !== "link") return stat;
+    const bytes = this.readInode(inode);
+    const target = new TextDecoder().decode(bytes);
+    return { ...stat, target, size: target.length };
   }
 
   list(path: string, hart: number): Array<[string, NativeStat]> {
     const inode = this.resolve(path, hart), m = this.memory;
-    return this.withLease(272, at => this.withVfs(() => {
+    const entries = this.withLease(272, at => this.withVfs(() => {
       const entries: Array<[string, NativeStat]> = [];
       let cursor = 0;
       for (;;) {
@@ -199,6 +209,7 @@ export class NativeRoot {
         entries.push([new TextDecoder().decode(m.bytes.subarray(at + 16, at + 16 + nameLength)), this.inodeStat(child)]);
       }
     }));
+    return entries.map(([name, stat]) => [name, stat.kind === "link" ? this.stat((path.endsWith("/") ? path : path + "/") + name, hart, false) : stat]);
   }
 
   chmod(path: string, mode: number, hart: number): void {
@@ -231,15 +242,47 @@ export class NativeRoot {
     });
   }
 
+  openRead(path: string, hart: number): number {
+    const bytes = new TextEncoder().encode(path);
+    const cwd = loadU32(this.memory, this.record(hart) + P_CWD_INODE);
+    const fd = this.withBytes(bytes, at => checkStatus(thistleOpenPath(this.memory, hart, cwd, at, bytes.length, 0), path));
+    if (thistleDescriptorKind(this.memory, hart, fd) === THISTLE_FD_DIRECTORY) {
+      this.close(fd, hart);
+      return bad("EISDIR", path);
+    }
+    return fd;
+  }
+
+  close(fd: number, hart: number): void {
+    checkStatus(thistleCloseDescriptor(this.memory, hart, fd), "close descriptor");
+  }
+
+  readDescriptor(fd: number, length: number, hart: number): Uint8Array {
+    if (length === 0) return new Uint8Array();
+    return this.withLease(length, at => {
+      const count = checkStatus(thistleReadDescriptor(this.memory, hart, fd, at, length), "read descriptor");
+      return this.memory.bytes.slice(at, at + count);
+    });
+  }
+
+  checkRunning(hart: number): void {
+    const status = thistleHartStatus(this.memory, hart);
+    if (status === THISTLE_HART_EXITED || status === THISTLE_HART_FAULTED || status === THISTLE_HART_EMPTY) bad("EINTR", "native process stopped");
+  }
+
   read(path: string, hart = 0): Uint8Array {
     const inode = this.resolve(path, hart);
     if (thistleAccessInode(this.memory, hart, inode, 4) !== 1) return bad("EACCES", path);
     if (thistleVfsKind(this.memory, inode) === THISTLE_VFS_KIND_DIRECTORY) return bad("EISDIR", path);
+    return this.readInode(inode);
+  }
+
+  private readInode(inode: number): Uint8Array {
     const length = Number(thistleVfsFileSize(this.memory, inode));
-    if (!Number.isSafeInteger(length) || length < 0) throw new Error("Invalid native file size " + path);
+    if (!Number.isSafeInteger(length) || length < 0) throw new Error("Invalid native file size " + inode);
     if (length === 0) return new Uint8Array();
     return this.withLease(length, at => {
-      nativeStatus(thistleVfsReadData(this.memory, inode, 0n, at, length), length, "read " + path);
+      nativeStatus(thistleVfsReadData(this.memory, inode, 0n, at, length), length, "read inode " + inode);
       return this.memory.bytes.slice(at, at + length);
     });
   }

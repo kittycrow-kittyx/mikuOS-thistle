@@ -34,10 +34,25 @@ interface ListMode {
   recursive: boolean;
 }
 
-export class Ls extends App {
-  constructor() { super("ls", "List directory contents.", "ls [-alhR] [path ...]"); }
+export interface ListingEntry {
+  kind: "file" | "dir" | "link" | "char";
+  mode: number;
+  uid: number;
+  gid: number;
+  nlink: number;
+  size: number;
+  mt: number;
+  target: string | null;
+}
+export interface ListingPort {
+  readonly cwd: string;
+  out(value: string): Promise<number>;
+  entry(path: string): ListingEntry;
+  entries(path: string): Array<[string, ListingEntry]>;
+}
 
-  override async run(s: Sys, a: string[]): Promise<number> {
+export class DirectoryListing {
+  async run(s: ListingPort, a: string[]): Promise<number> {
     const fl = a.filter(x => /^-[^-]/.test(x)).join("");
     const mode: ListMode = { all: fl.includes("a"), long: fl.includes("l"), human: fl.includes("h"), recursive: fl.includes("R") };
     const ps = a.filter(x => !x.startsWith("-"));
@@ -49,13 +64,13 @@ export class Ls extends App {
     return 0;
   }
 
-  private async listOne(s: Sys, p: string, head: boolean, mode: ListMode): Promise<void> {
-    const st = s.stat(p, false);
-    if (st.kind !== "dir") { await s.out(this.row(s, base(p), s.node(p, false), mode.long, mode.human)); return; }
+  private async listOne(s: ListingPort, p: string, head: boolean, mode: ListMode): Promise<void> {
+    const st = s.entry(p);
+    if (st.kind !== "dir") { await s.out(this.row(base(p), st, mode.long, mode.human)); return; }
     if (head) await s.out(`${p}:\n`);
-    let entries = s.list(p);
+    let entries = s.entries(p);
     if (!mode.all) entries = entries.filter(([name]) => !name.startsWith("."));
-    if (mode.long) for (const [name, node] of entries) await s.out(this.row(s, name, node, true, mode.human));
+    if (mode.long) for (const [name, node] of entries) await s.out(this.row(name, node, true, mode.human));
     else await s.out(cols(entries.map(([name]) => name)));
     if (!mode.recursive) return;
     for (const [name, node] of entries) {
@@ -65,16 +80,32 @@ export class Ls extends App {
     }
   }
 
-  private row(s: Sys, n: string, v: VNode, long: boolean, hum: boolean): string {
+  private row(n: string, v: ListingEntry, long: boolean, hum: boolean): string {
     if (!long) return n + "\n";
-    const z = v instanceof Reg ? v.size : v instanceof Sym ? v.to.length : 0;
+    const z = v.size;
     const d = new Date(v.mt).toISOString().slice(0, 16).replace("T", " ");
-    const tail = v instanceof Sym ? ` -> ${v.to}` : "";
+    const tail = v.target !== null ? ` -> ${v.target}` : "";
     return `${fmtMode(v)} ${String(v.nlink).padStart(2)} ${String(v.uid).padStart(4)} ${String(v.gid).padStart(4)} ${(hum ? size(z) : String(z)).padStart(7)} ${d} ${n}${tail}\n`;
   }
 }
 
-async function printCat(s: Sys, text: string, line: number | null): Promise<number | null> {
+function listEntry(v: VNode): ListingEntry {
+  const target = v instanceof Sym ? v.to : null;
+  return { kind: v.kind, mode: v.mode, uid: v.uid, gid: v.gid, nlink: v.nlink, size: v instanceof Reg ? v.size : target?.length ?? 0, mt: v.mt, target };
+}
+
+export class Ls extends App {
+  constructor() { super("ls", "List directory contents.", "ls [-alhR] [path ...]"); }
+  override async run(s: Sys, a: string[]): Promise<number> {
+    return new DirectoryListing().run({
+      get cwd() { return s.cwd; }, out: value => s.out(value),
+      entry: path => listEntry(s.node(path, false)),
+      entries: path => s.list(path).map(([name, node]) => [name, listEntry(node)]),
+    }, a);
+  }
+}
+
+async function printCat(s: Pick<Sys, "out">, text: string, line: number | null): Promise<number | null> {
   if (line === null) { await s.out(text); return null; }
   const lines = fallbackValue(withValue(text.match(/.*(?:\n|$)/g), value => value.filter(Boolean)), () => []);
   let next = line;
@@ -86,7 +117,7 @@ export class Cat extends App {
   constructor() { super("cat", "Concatenate files to standard output.", "cat [-n] [file ...]"); }
   // App.run is the required polymorphic command entry point, including stateless commands.
   //@cg-expect-warning
-  override async run(s: Sys, a: string[]): Promise<number> {
+  override async run(s: Pick<Sys, "out" | "input" | "read" | "open" | "chk" | "fdr" | "close">, a: string[]): Promise<number> {
     const num = a.includes("-n");
     const ps = a.filter(x => x !== "-n");
     let line: number | null = num ? 1 : null;

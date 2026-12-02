@@ -49,13 +49,27 @@ export class NativeShellRuntime implements ShellRuntime {
   which(name: string): string {
     return this.root.lookup(name, this.env("PATH") ?? "/bin", this.hart) ?? bad("ENOENT", name);
   }
-  apps(): Array<{ name: string }> { return [{ name: "thsh" }, { name: "sh" }, { name: "which" }, { name: "echo" }, { name: "printf" }]; }
+  apps(): Array<{ name: string }> { return [{ name: "thsh" }, { name: "sh" }, { name: "which" }, { name: "echo" }, { name: "printf" }, { name: "ls" }, { name: "cat" }]; }
   start(name: string, args: string[], options: Start): ShellChild { return this.launch(name, args, options); }
   reap(pid: number): void { this.root.reap(this.hart, pid); }
   kill(_pid: number, _sig?: Sig): number { return bad("ENOSYS", "native signal delivery"); }
   reboot(): void { bad("ENOSYS", "native reboot"); }
   out(value: string | Uint8Array): Promise<number> { return this.io.sout.wr(typeof value === "string" ? new TextEncoder().encode(value) : value); }
   err(value: string | Uint8Array): Promise<number> { return this.io.serr.wr(typeof value === "string" ? new TextEncoder().encode(value) : value); }
+  open(path: string): number { return this.root.openRead(path, this.hart); }
+  close(fd: number): void { this.root.close(fd, this.hart); }
+  fdr(fd: number, length = 65536): Uint8Array { return this.root.readDescriptor(fd, length, this.hart); }
+  chk(): void { this.root.checkRunning(this.hart); }
+  async input(): Promise<string> {
+    const decoder = new TextDecoder();
+    let output = "";
+    for (;;) {
+      this.chk();
+      const chunk = await this.io.sin.rd();
+      if (chunk.length === 0) return output + decoder.decode();
+      output += decoder.decode(chunk, { stream: true });
+    }
+  }
   base(): Io { return this.io; }
   async withIo(io: Io, run: () => Promise<number>): Promise<number> {
     const previous = this.io;

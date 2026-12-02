@@ -40,8 +40,8 @@ if (process.argv.includes("--shell")) {
     async readByte(): Promise<number> { return -1; },
     async write(_descriptor: number, bytes: Uint8Array): Promise<void> { output.push(bytes); },
   });
-  assert.equal(await session.run("/bin/thsh", ["-c", "which dd; echo shell-native; printf native-data > /tmp/native-check"]), 0);
-  assert.equal(new TextDecoder().decode(Buffer.concat(output)), "/bin/dd\nshell-native\n");
+  assert.equal(await session.run("/bin/thsh", ["-c", "which dd; echo shell-native; printf native-data > /tmp/native-check; cat /tmp/native-check; echo"]), 0);
+  assert.equal(new TextDecoder().decode(Buffer.concat(output)), "/bin/dd\nshell-native\nnative-data\n");
   assert.equal(new TextDecoder().decode(root.read("/tmp/native-check")), "native-data");
   console.log("Existing thsh parser, command lookup and redirection passed against native VFS");
 }
